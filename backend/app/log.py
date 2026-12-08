@@ -38,7 +38,8 @@ EVENTS = {
     "pause": ("paused_at",),  # the show clock (the same timebase as `audio_start_at`), written when the browser pauses
     "resume": ("resumed_at",),
     "rating": ("value",),
-    # Browser face features, numbers only, ~10 a second (D-145): `t` is the show clock. Never an image.
+    # Browser face features, numbers only, ~10 a second (D-145). `t` is the browser's frame time and `at` the arrival, on
+    # the same OS clock (both run on this laptop), so `at - t` is the measured lag; negative means a clock fault. Never an image.
     "face": ("t", "smile", "cheek", "jaw", "present"),
     "show_end": ("status",),
 }
