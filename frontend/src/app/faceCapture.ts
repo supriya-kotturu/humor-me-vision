@@ -12,6 +12,8 @@ const STATS_MS = 1000;
 export type FaceSinks = {
   onRow: (row: FaceRow) => void;
   onStats: (stats: FaceStats) => void;
+  // Capture died mid-show (e.g. a lost GPU context); the camera is already released when this is called.
+  onError: (error: unknown) => void;
 };
 
 const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : 0);
@@ -51,10 +53,20 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
     throw error;
   }
   const video = document.createElement("video");
+  const release = () => {
+    stream.getTracks().forEach((track) => track.stop());
+    video.srcObject = null;
+    landmarker.close();
+  };
   video.muted = true;
   video.playsInline = true;
   video.srcObject = stream;
-  await video.play();
+  try {
+    await video.play();
+  } catch (error) {
+    release(); // the camera light must go off whenever capture is not running
+    throw error;
+  }
 
   let frames: FaceFrame[] = [];
   let costs: number[] = [];
@@ -63,11 +75,26 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
   let windowStart = Date.now();
   let statsAt = windowStart;
 
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(grab);
+    clearInterval(flush);
+    release();
+  };
+
   const grab = setInterval(() => {
     if (video.readyState < 2 || video.currentTime === lastTime) return;
     lastTime = video.currentTime;
     const began = performance.now();
-    frames.push(blendshapes(landmarker, video));
+    try {
+      frames.push(blendshapes(landmarker, video));
+    } catch (error) {
+      stop(); // a throw here repeats every frame; stop once and say so rather than go silent
+      sinks.onError(error);
+      return;
+    }
     costs.push(performance.now() - began);
     seen++;
   }, FRAME_MS);
@@ -86,11 +113,5 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
     }
   }, WINDOW_MS);
 
-  return () => {
-    clearInterval(grab);
-    clearInterval(flush);
-    stream.getTracks().forEach((track) => track.stop());
-    video.srcObject = null;
-    landmarker.close();
-  };
+  return stop;
 }

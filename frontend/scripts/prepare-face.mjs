@@ -14,7 +14,9 @@ if (process.argv[2] === "model") {
   if (existsSync(target) && sha(readFileSync(target)) === MODEL_SHA256) {
     console.log("face model already present");
   } else {
-    const bytes = Buffer.from(await (await fetch(MODEL_URL)).arrayBuffer());
+    const response = await fetch(MODEL_URL);
+    if (!response.ok) throw new Error(`face model download failed: HTTP ${response.status} from ${MODEL_URL}`);
+    const bytes = Buffer.from(await response.arrayBuffer());
     if (sha(bytes) !== MODEL_SHA256) throw new Error(`face model checksum mismatch (got ${sha(bytes)})`);
     writeFileSync(target, bytes);
     console.log("face model downloaded");

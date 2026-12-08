@@ -33,7 +33,7 @@ const STATUS: Record<ShowState, string> = {
 export default function Home() {
   const {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
-    paused, togglePause, writer, faceOn, faceStats,
+    paused, togglePause, writer, faceOn, faceStats, faceError,
   } = useShow();
   const [setup, setSetup] = useState<ShowSetup>({
     venue: "bar",
@@ -174,6 +174,11 @@ export default function Home() {
         <p className={styles.camera} role="status">
           camera on
           {debug && faceStats && ` · ${faceStats.fps.toFixed(1)} fps · ${faceStats.medianMs.toFixed(0)} ms median`}
+        </p>
+      )}
+      {busy && faceError && (
+        <p className={styles.camera} role="alert">
+          {faceError}
         </p>
       )}
       {showing && (

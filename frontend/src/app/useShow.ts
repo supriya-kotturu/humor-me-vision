@@ -66,6 +66,8 @@ export function useShow() {
   const [paused, setPaused] = useState(false);
   const [faceOn, setFaceOn] = useState(false);
   const [faceStats, setFaceStats] = useState<FaceStats | null>(null);
+  // Its own state, not the shared notice, which every line clears: the operator must see it for the whole show.
+  const [faceError, setFaceError] = useState("");
   // What the browser last asked for and the server has not answered yet, so a refusal can be undone.
   const pendingPauseRef = useRef<"pause" | "resume" | null>(null);
   const pausedRef = useRef(false);
@@ -102,6 +104,7 @@ export function useShow() {
   useEffect(
     () => () => {
       stopMicRef.current?.();
+      faceToken.current++; // a camera still opening must not start after the page is gone
       stopFaceRef.current?.();
       const socket = socketRef.current;
       if (socket) {
@@ -164,24 +167,32 @@ export function useShow() {
 
       // Opened at launch, not at the first line, so the model and camera are ready before the neutral-face baseline
       // starts. Rows sent before the server opens the show's log are dropped there, harmlessly.
+      setFaceError("");
       if (setup.face) {
         const token = ++faceToken.current;
+        const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
         startFaceCapture(setup.faceDelegate ?? "CPU", {
           onRow: (row) => {
             if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(row));
           },
           onStats: setFaceStats,
+          onError: (error) => {
+            if (token !== faceToken.current) return;
+            stopFaceRef.current = null;
+            setFaceOn(false);
+            setFaceError(`Face reading stopped (${why(error)}). No face rows from here on.`);
+          },
         }).then(
           (stop) => {
-            if (token === faceToken.current && socket.readyState !== WebSocket.CLOSED) {
+            const live = socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING;
+            if (token === faceToken.current && live) {
               stopFaceRef.current = stop;
               setFaceOn(true);
             } else stop();
           },
           (error) => {
             if (token !== faceToken.current) return;
-            const why = error instanceof Error ? error.message : String(error);
-            setNotice(`Couldn't read your face (${why}). The show goes on without it.`);
+            setFaceError(`Couldn't read your face (${why(error)}). The show goes on without face rows.`);
           },
         );
       }
@@ -374,6 +385,6 @@ export function useShow() {
 
   return {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
-    paused, togglePause, writer, faceOn, faceStats,
+    paused, togglePause, writer, faceOn, faceStats, faceError,
   };
 }
