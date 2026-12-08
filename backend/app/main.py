@@ -226,6 +226,16 @@ async def _pause(ws: WebSocket, live: types.SimpleNamespace, kind: str) -> None:
         await ws.send_json({"type": "error", "about": "pause", "message": f"{kind} not saved: {e}"})
 
 
+def _log_face(live: types.SimpleNamespace, msg: dict) -> None:
+    """One cheap append, no reply: at ~10 a second an error message per row would only add noise."""
+    if not live.running:
+        return
+    try:
+        live.log.write("face", **{k: v for k, v in msg.items() if k != "type"})
+    except (ValueError, OSError):
+        log.warning("face row dropped", exc_info=True)
+
+
 async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.SimpleNamespace) -> None:
     seed = secrets.randbits(32)  # the director's seed, logged as policy.seed; selector and sim draw their own
     try:
@@ -336,6 +346,8 @@ async def session(ws: WebSocket) -> None:
                     await _release(ws, live, msg["reason"])
             elif msg["type"] in ("pause", "resume"):
                 await _pause(ws, live, msg["type"])
+            elif msg["type"] == "face":
+                _log_face(live, msg)
             elif msg["type"] == "rating":
                 await _rate(ws, live, msg["value"])
             elif msg["type"] == "bit_label":

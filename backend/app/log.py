@@ -38,6 +38,8 @@ EVENTS = {
     "pause": ("paused_at",),  # the show clock (the same timebase as `audio_start_at`), written when the browser pauses
     "resume": ("resumed_at",),
     "rating": ("value",),
+    # Browser face features, numbers only, ~10 a second (D-145): `t` is the show clock. Never an image.
+    "face": ("t", "smile", "cheek", "jaw", "present"),
     "show_end": ("status",),
 }
 ENVELOPE = ("schema", "session", "at", "event")
@@ -99,7 +101,7 @@ def validate(record: dict) -> None:
     event = record["event"]
     if not isinstance(event, str) or event not in EVENTS:
         raise ValueError(f"unknown event {event!r}")
-    if event in ("prep", "bridge", "cache", "pause", "resume", "prediction", "material", "tonight", "tonight_use", "bit_label") and record["schema"] < 2:
+    if event in ("prep", "bridge", "cache", "pause", "resume", "prediction", "material", "tonight", "tonight_use", "bit_label", "face") and record["schema"] < 2:
         raise ValueError(f"a schema 1 log has no {event} event")
     _need_keys(event, record, EVENTS[event])
     for (name, field), allowed in CHOICES.items():
@@ -202,6 +204,14 @@ def validate(record: dict) -> None:
         at = record["paused_at" if event == "pause" else "resumed_at"]
         if isinstance(at, bool) or not isinstance(at, (int, float)):
             raise ValueError(f"{event} time must be a number, got {at!r}")
+    if event == "face":
+        if not isinstance(record["present"], bool):
+            raise ValueError("face.present must be a boolean")
+        for key in ("t", "smile", "cheek", "jaw"):
+            if not _is_number(record[key]) or not 0 <= record[key] < 1e9 or (key != "t" and record[key] > 1):
+                raise ValueError(f"face.{key} must be a number in range, got {record[key]!r}")
+        if not record["present"] and (record["smile"] or record["cheek"] or record["jaw"]):
+            raise ValueError("face features must be 0 when present is false")
     if event == "rating" and not (_is_int(record["value"]) and 1 <= record["value"] <= 5):
         raise ValueError(f"rating.value must be 1-5, got {record['value']!r}")
 
