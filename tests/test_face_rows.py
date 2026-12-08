@@ -1,0 +1,165 @@
+"""D-145: the browser's face features are accepted as numbers only, logged as `face` rows, and never reach replay."""
+import importlib
+import json
+import math
+import pathlib
+import sys
+import types
+
+import pytest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "backend"))
+
+from app.director import finished_bits, load_director  # noqa: E402
+from app.log import SessionLog, read_session  # noqa: E402
+from app.log import FACE_T_MAX  # noqa: E402
+from app.protocol import FaceBudget, FaceError, ProtocolError, parse  # noqa: E402
+from sim import acceptance, show_ledger  # noqa: E402
+from tests.test_replay import clock, same, show  # noqa: E402,F401
+
+FACE = {"type": "face", "t": 1765200000.25, "smile": 0.4, "cheek": 0.2, "jaw": 0.1, "present": True}
+FIELDS = ("t", "smile", "cheek", "jaw", "present")
+
+
+def _parse(msg):
+    return parse({"type": "websocket.receive", "text": json.dumps(msg)})
+
+
+def test_a_valid_face_message_is_accepted_as_floats():
+    assert _parse(FACE) == FACE
+    assert _parse({**FACE, "t": 3, "smile": 1, "cheek": 0, "jaw": 0}) == {**FACE, "t": 3.0, "smile": 1.0, "cheek": 0.0, "jaw": 0.0}
+    assert _parse({**FACE, "smile": 0, "cheek": 0, "jaw": 0, "present": False})["present"] is False
+
+
+@pytest.mark.parametrize("bad", [
+    {**FACE, "frame": "data:image/jpeg;base64,AAAA"},  # an extra field, image-like
+    {k: v for k, v in FACE.items() if k != "jaw"},
+    {**FACE, "smile": "0.4"},
+    {**FACE, "smile": "data:image/png;base64,AAAA"},
+    {**FACE, "jaw": True},
+    {**FACE, "present": 1},
+    {**FACE, "cheek": 1.01},
+    {**FACE, "smile": -0.1},
+    {**FACE, "t": -1},
+    {**FACE, "smile": 0.0, "cheek": 0.0, "jaw": 0.3, "present": False},
+])
+def test_a_bad_face_message_is_refused(bad):
+    with pytest.raises(ProtocolError):
+        _parse(bad)
+
+
+@pytest.mark.parametrize("field", ["t", "smile", "cheek", "jaw"])
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+def test_a_non_finite_number_is_refused(field, value):
+    with pytest.raises(ProtocolError):  # json.dumps writes NaN and Infinity, and json.loads reads them back
+        _parse({**FACE, field: value})
+
+
+def _handler(running, tmp_path):
+    main = pytest.importorskip("fastapi") and importlib.import_module("app.main")
+    live = types.SimpleNamespace(running=running, log=SessionLog(tmp_path), face_budget=FaceBudget())
+    return (lambda msg: main._log_face(live, _parse(msg))), live.log
+
+
+def test_a_face_message_is_logged_with_exactly_its_fields_while_a_show_runs(tmp_path):
+    send, log = _handler(True, tmp_path)
+    send(FACE)
+    (row,) = read_session(log.path)
+    assert row["event"] == "face" and row["schema"] == 2
+    assert set(row) == {"schema", "session", "at", "event", *FIELDS}
+    assert {k: row[k] for k in FIELDS} == {k: FACE[k] for k in FIELDS}
+
+
+def test_a_face_message_outside_a_show_is_ignored(tmp_path):
+    send, log = _handler(False, tmp_path)
+    send(FACE)
+    assert not log.path.exists()
+
+
+def test_the_log_refuses_a_face_row_the_protocol_would_have_refused(tmp_path):
+    log = SessionLog(tmp_path)
+    with pytest.raises(ValueError, match="face"):
+        log.write("face", t=1.0, smile=0.5, cheek=0.0, jaw=0.0, present=False)
+    with pytest.raises(ValueError, match="face"):
+        log.write("face", t=1.0, smile=2.0, cheek=0.0, jaw=0.0, present=True)
+    assert not log.path.exists()
+
+
+def test_replay_and_the_reports_ignore_face_rows(tmp_path, clock):
+    rows = show(tmp_path, [("cynic", [3, 2, 3, 3, 1]), ("absurdist", [1, 2, 0, 3, 3])])
+    face = [{"schema": 2, "session": rows[0]["session"], "at": 1.0 + i, "event": "face", "t": i / 10, "smile": 0.5,
+             "cheek": 0.1, "jaw": 0.0, "present": True} for i in range(30)]
+    padded = rows[:1] + face[:15] + rows[1:4] + face[15:] + rows[4:]
+    path = tmp_path / "padded.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in padded))
+    assert read_session(path) == padded  # a v2 log with face rows reads
+    assert same(load_director([rows]), load_director([padded]))
+    assert finished_bits([rows]) == finished_bits([padded])
+    assert acceptance.bit_levels(rows) == acceptance.bit_levels(padded)
+    assert show_ledger.show_row("s", rows) == show_ledger.show_row("s", padded)
+    plain = acceptance.show_report(rows[0]["session"], tmp_path)
+    assert {**acceptance.show_report("padded", tmp_path), "session": plain["session"]} == plain
+
+
+def test_a_schema_1_log_has_no_face_rows(tmp_path):
+    row = {"schema": 1, "session": "s", "at": 1.0, "event": "face", "t": 1.0, "smile": 0.0, "cheek": 0.0, "jaw": 0.0,
+           "present": False}
+    path = tmp_path / "v1.jsonl"
+    path.write_text(json.dumps(row) + "\n")
+    with pytest.raises(ValueError, match="face"):
+        read_session(path)
+
+
+class _Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_the_budget_keeps_a_steady_10_hz_stream():
+    clock = _Clock()
+    budget = FaceBudget(clock=clock)
+    kept = 0
+    for _ in range(600):  # a minute at 10 Hz
+        clock.now += 0.1
+        kept += budget.take()
+    assert kept == 600 and budget.dropped == 0
+
+
+def test_the_budget_keeps_a_stall_backlog_but_drops_a_flood():
+    clock = _Clock()
+    budget = FaceBudget(clock=clock)
+    clock.now += 3.0  # a 3 s stall: 30 queued rows arrive at once
+    assert all(budget.take() for _ in range(30))
+    flood = sum(budget.take() for _ in range(1000))  # then a runaway client, all in the same instant
+    assert flood == 20 and budget.dropped == 980  # only what was left of the burst
+
+
+def test_a_flood_is_cut_to_the_steady_rate(tmp_path):
+    send, log = _handler(True, tmp_path)
+    for _ in range(200):
+        send(FACE)
+    assert len(read_session(log.path)) <= 51
+
+
+def test_a_millisecond_timestamp_is_refused_as_a_unit_bug():
+    with pytest.raises(FaceError):  # Date.now() without the /1000
+        _parse({**FACE, "t": 1765200000250})
+
+
+def test_protocol_and_log_agree_on_the_time_bound(tmp_path):
+    log = SessionLog(tmp_path)
+    at_cap = {k: v for k, v in {**FACE, "t": FACE_T_MAX}.items() if k != "type"}
+    assert _parse({**FACE, "t": FACE_T_MAX})["t"] == FACE_T_MAX
+    log.write("face", **at_cap)  # accepted by one, accepted by the other
+    with pytest.raises(FaceError):
+        _parse({**FACE, "t": FACE_T_MAX * 1.01})
+    with pytest.raises(ValueError):
+        log.write("face", **{**at_cap, "t": FACE_T_MAX * 1.01})
+
+
+def test_a_bad_face_row_is_a_face_error_so_the_socket_sends_no_reply():
+    with pytest.raises(FaceError):
+        _parse({**FACE, "smile": 2})

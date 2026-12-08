@@ -1,7 +1,9 @@
 """Client-to-server websocket messages, validated before anything else sees them (backend/README.md lists both ways)."""
 import json
+import math
+import time
 
-from app.log import KEY_LEVELS
+from app.log import FACE_T_MAX, KEY_LEVELS
 from app.tonight import MAX_FACT_CHARS, MAX_GIST_CHARS, MAX_GISTS, MAX_TONIGHT_FACTS
 from sim.env import AGES, ENERGIES, VENUES
 
@@ -10,11 +12,54 @@ class ProtocolError(ValueError):
     pass
 
 
+class FaceError(ProtocolError):
+    """A bad face row. Kept apart because at 10 a second one error reply per row would flood the browser."""
+
+
 def _int(msg: dict, field: str) -> int:
     value = msg.get(field)
     if not isinstance(value, int) or isinstance(value, bool) or value < 0:
         raise ProtocolError(f"{field} must be a non-negative integer")
     return value
+
+
+FACE_FIELDS = {"type", "t", "smile", "cheek", "jaw", "present"}
+
+
+def _face(msg: dict) -> dict:
+    """D-145: numbers only. The exact field set is the guard against an image or any free text riding along."""
+    if set(msg) != FACE_FIELDS:
+        raise FaceError(f"face takes exactly {sorted(FACE_FIELDS - {'type'})}")
+    if not isinstance(msg["present"], bool):
+        raise FaceError("present must be a boolean")
+    out = {"type": "face", "present": msg["present"]}
+    for field, top in (("t", FACE_T_MAX), ("smile", 1.0), ("cheek", 1.0), ("jaw", 1.0)):
+        value = msg[field]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= top:
+            raise FaceError(f"{field} must be a finite number from 0 to {top:g}")
+        out[field] = float(value)
+    if not out["present"] and (out["smile"] or out["cheek"] or out["jaw"]):
+        raise FaceError("smile, cheek and jaw must be 0 when no face is present")
+    return out
+
+
+class FaceBudget:
+    """Token bucket for face rows: 20 a second steady (twice the browser's 10 Hz), with room for 50 at once so the
+    backlog after an event-loop stall is kept rather than dropped. Only a client sending far too fast loses rows."""
+
+    def __init__(self, rate: float = 20.0, burst: float = 50.0, clock=time.monotonic):
+        self.rate, self.burst, self.clock = rate, burst, clock
+        self.tokens, self.last, self.dropped, self.rejected = burst, clock(), 0, 0
+
+    def take(self) -> bool:
+        now = self.clock()
+        self.tokens = min(self.burst, self.tokens + (now - self.last) * self.rate)
+        self.last = now
+        if self.tokens >= 1:
+            self.tokens -= 1
+            return True
+        self.dropped += 1
+        return False
 
 
 def _texts(value, field: str, most: int, longest: int) -> list[str]:
@@ -89,6 +134,8 @@ def parse(frame: dict) -> dict:
         if not isinstance(key, str) or key not in KEY_LEVELS:
             raise ProtocolError(f"key must be one of {tuple(KEY_LEVELS)}")
         return {"type": kind, "bit": _int(msg, "bit"), "key": key}
+    if kind == "face":
+        return _face(msg)
     if kind == "rating":
         value = msg.get("value")
         if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 5:

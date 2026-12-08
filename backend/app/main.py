@@ -17,7 +17,7 @@ from app.live import AnnouncedSim, BankOnlySafety, ButtonSource, WebSocketPlayer
 from app.log import SESSIONS, SessionLog, read_session
 from app.pauses import Pauses
 from app.predict import enabled as predict_enabled
-from app.protocol import ProtocolError, check_pause, parse
+from app.protocol import FaceBudget, FaceError, ProtocolError, check_pause, parse
 from app.recording import Recorder
 from app.rooms import REACTION, RealClock
 from app.show import UniformSelector, run_show
@@ -226,6 +226,20 @@ async def _pause(ws: WebSocket, live: types.SimpleNamespace, kind: str) -> None:
         await ws.send_json({"type": "error", "about": "pause", "message": f"{kind} not saved: {e}"})
 
 
+def _log_face(live: types.SimpleNamespace, msg: dict) -> None:
+    """One cheap append, no reply: at ~10 a second an error message per row would only add noise."""
+    if not live.running:
+        return
+    if not live.face_budget.take():
+        if live.face_budget.dropped == 1:
+            log.warning("face rows arriving faster than %g a second; dropping the excess", live.face_budget.rate)
+        return
+    try:
+        live.log.write("face", **{k: v for k, v in msg.items() if k != "type"})
+    except (ValueError, OSError):
+        log.warning("face row dropped", exc_info=True)
+
+
 async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.SimpleNamespace) -> None:
     seed = secrets.randbits(32)  # the director's seed, logged as policy.seed; selector and sim draw their own
     try:
@@ -305,7 +319,8 @@ async def session(ws: WebSocket) -> None:
     await ws.accept()
     played: asyncio.Queue = asyncio.Queue()
     live = types.SimpleNamespace(source=None, recorder=None, late=False, health=None, log=None,
-                                 clock=None, pauses=Pauses(), running=False)  # late: audio was asked for and ended
+                                 clock=None, pauses=Pauses(), running=False,
+                                 face_budget=FaceBudget())  # late: audio was asked for and ended
     show = None
     try:
         while True:  # keeps running while the show does, so keys and "played" are heard
@@ -319,6 +334,11 @@ async def session(ws: WebSocket) -> None:
                 msg = parse(frame)
                 if msg["type"] == "start" and show is not None and not show.done():
                     raise ProtocolError("a show is already running")
+            except FaceError as e:
+                live.face_budget.rejected += 1
+                if live.face_budget.rejected == 1:
+                    log.warning("face row rejected, further rejects this show are counted only: %s", e)
+                continue
             except ProtocolError as e:
                 await ws.send_json({"type": "error", "message": str(e)})
                 continue
@@ -336,6 +356,8 @@ async def session(ws: WebSocket) -> None:
                     await _release(ws, live, msg["reason"])
             elif msg["type"] in ("pause", "resume"):
                 await _pause(ws, live, msg["type"])
+            elif msg["type"] == "face":
+                _log_face(live, msg)
             elif msg["type"] == "rating":
                 await _rate(ws, live, msg["value"])
             elif msg["type"] == "bit_label":
@@ -352,6 +374,7 @@ async def session(ws: WebSocket) -> None:
                 live.late = False
                 live.log = None  # the previous show can no longer be rated
                 live.clock, live.pauses = None, Pauses()
+                live.face_budget = FaceBudget()  # per show, so a later show's flood still warns
                 show = asyncio.create_task(_show(ws, msg, played, live))
     except WebSocketDisconnect:
         pass
