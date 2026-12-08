@@ -27,6 +27,7 @@ how that maps to a learning problem → how we test it.
 | 9 | [Tonight's context](tonight.md) | Writer input, before the safety filter | Why the writer gets today's headlines, the market and one line, how names and tragedies stay out, and how we test it |
 | 10 | [Training the writer](dpo.md) | Model track | SFT and DPO of the local writer, what each of the three trained writers is trained toward, and how Exp 38 tests them |
 | 11 | [What the joke writer is told](writer-context.md) | Writer input, every bit | The one list of what goes into the writer's request, what is on today, and which decision put it there |
+| 12 | [Face reward](face-reward.md) | Bit reward, instead of keypresses | A webcam reads one viewer's smile in the browser, and it becomes the bit's reward (D-145) |
 | – | [Glossary](glossary.md) | Everywhere | Shared vocabulary: comedy units, agent roles, learning and evaluation terms |
 
 ```mermaid

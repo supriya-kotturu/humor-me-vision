@@ -1,0 +1,46 @@
+# Face reward
+
+**Where it fits:** the bit reward. Today the operator presses a key to rate each bit (D-136). D-145 lets a webcam read the
+operator's face instead, so they can just watch. **Used in:** the backend's per-bit reward, Exp 53, and the rating-only shows.
+Nothing here is live until Exp 53 passes. Terms are in the [glossary](glossary.md).
+
+## The idea
+
+The operator is the only audience. If their smile tracks how funny a bit was, a smile score can stand in for the rating.
+The reward stays one number per bit, on the same 0 to 3 scale, and a key press still wins over the face.
+
+## What the browser reads
+
+MediaPipe's Face Landmarker runs in the browser and gives 52 **blendshapes** per frame: numbers from 0 to 1 for each face
+movement. We keep three groups: `mouthSmile` (left, right), `cheekSquint` (left, right) and `jawOpen`. A **Duchenne smile**
+lifts the cheeks as well as the mouth, so the cheek number helps tell a real smile from a polite one.
+
+## Why only the browser
+
+Invariant 2 says no image leaves the browser. Frames are read and dropped there; the server gets about 10 rows of numbers a
+second (plus "face present"). Sending frames would also put a face on the websocket and load the CPU that Kokoro speech uses.
+
+## From face to reward
+
+1. **Baseline:** the first 20 s of a show set the person's neutral face; later values are measured against it.
+2. **Per bit:** the backend averages the corrected smile over the bit.
+3. **Map:** a small per-person map, fitted on that person's own bit ratings, turns the average into level 0 to 3.
+4. **Reward** = level / 3, logged as a detector label. Keys always override. If the face is missing for over 30% of a bit,
+   the director is not updated for that bit.
+
+Line-level face readings may help guess the next mode mid-bit, but never set the reward.
+
+## The risk
+
+One person alone barely reacts out loud. Smiles fade less than laughs, which is why we use smile features. Also, rating while
+being watched changes behaviour, so the test shows hide the line keys and ask only for the bit rating.
+
+## How we decide
+
+- **Pilot:** 2 rating-only shows (about 16 bits). Stop if the smile score separates bits rated 2 or more from 1 or less
+  with AUC under 0.65, or the face is seen in under 90% of frames.
+- **Exp 53:** about 10 rating-only shows, tested one show at a time (leave-one-show-out). It passes only if the low end of
+  the confidence interval meets D-60's bar (80% laugh / no-laugh agreement, weighted kappa 0.6). We also check the first 5
+  shows, since the demo is about that long, and compare with the operator re-rating 15 bits a day later.
+
+Why and what was rejected: [D-145](../agent/decisions-detail.md#d-145).
