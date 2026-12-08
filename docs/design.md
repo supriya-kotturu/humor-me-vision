@@ -89,7 +89,7 @@ flowchart LR
     class DET,JUDGE planned
 ```
 
-Invariants this keeps: audio only in the loop (no face or video), every row needed to replay a show is in the log, the
+Invariants this keeps: audio is the only raw stream in the loop (no image or video leaves the browser; D-145 allows numeric face features only), every row needed to replay a show is in the log, the
 mode never reaches the browser, and a rating is the reported outcome, never a training reward.
 
 ### Two learning timescales
@@ -283,5 +283,6 @@ accepted, no file is created and the show runs as before (`show_start.audio` is 
 
 - Hard filter on output: appearance, bodies, protected attributes, named individuals' traits.
 - Banter responses target the content of what was said.
+- Face reward (D-145): webcam frames stay in the browser; only numeric face features reach the server, never an image.
 - Camera consent notice on UI; no persistence of images/audio of identifiable people beyond
   derived features unless explicit consent in training mode (see Audio and consent above).

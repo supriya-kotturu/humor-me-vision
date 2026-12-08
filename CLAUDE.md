@@ -59,8 +59,9 @@ Each session uses its own git worktree, and each PR targets `main` unless the us
 
 1. **Never joke about bodies, appearance, or protected attributes** of people present.
    Punch at self, the situation, and what people *say* — never at who they *are*.
-2. **No face/video in the realtime loop.** Audio only. One optional async scene snapshot at
-   session start, converted to text context, then discarded. Never persist images or faces.
+2. **No images in the realtime loop (D-145).** Webcam frames are processed in the browser only; only numeric face features
+   (smile, cheek raise, jaw open, face present) leave it. No image is sent, stored or logged. Audio stays the only raw stream
+   recorded. One optional async scene snapshot at session start, converted to text context, then discarded.
 3. **One core identity.** A self-aware, slightly anxious robot. HumorGen personas are *modes*
    the identity draws on, not separate characters.
 4. **Can take a roast.** Roasts aimed at the bot get concede-and-escalate, never hostility.
