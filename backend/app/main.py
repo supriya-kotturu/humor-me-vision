@@ -17,7 +17,7 @@ from app.live import AnnouncedSim, BankOnlySafety, ButtonSource, WebSocketPlayer
 from app.log import SESSIONS, SessionLog, read_session
 from app.pauses import Pauses
 from app.predict import enabled as predict_enabled
-from app.protocol import FaceBudget, ProtocolError, check_pause, parse
+from app.protocol import FaceBudget, FaceError, ProtocolError, check_pause, parse
 from app.recording import Recorder
 from app.rooms import REACTION, RealClock
 from app.show import UniformSelector, run_show
@@ -334,6 +334,11 @@ async def session(ws: WebSocket) -> None:
                 msg = parse(frame)
                 if msg["type"] == "start" and show is not None and not show.done():
                     raise ProtocolError("a show is already running")
+            except FaceError as e:
+                live.face_budget.rejected += 1
+                if live.face_budget.rejected == 1:
+                    log.warning("face row rejected, further rejects this show are counted only: %s", e)
+                continue
             except ProtocolError as e:
                 await ws.send_json({"type": "error", "message": str(e)})
                 continue
@@ -369,6 +374,7 @@ async def session(ws: WebSocket) -> None:
                 live.late = False
                 live.log = None  # the previous show can no longer be rated
                 live.clock, live.pauses = None, Pauses()
+                live.face_budget = FaceBudget()  # per show, so a later show's flood still warns
                 show = asyncio.create_task(_show(ws, msg, played, live))
     except WebSocketDisconnect:
         pass

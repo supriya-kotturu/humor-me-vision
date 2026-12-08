@@ -12,11 +12,12 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "backend"))
 
 from app.director import finished_bits, load_director  # noqa: E402
 from app.log import SessionLog, read_session  # noqa: E402
-from app.protocol import FaceBudget, ProtocolError, parse  # noqa: E402
+from app.log import FACE_T_MAX  # noqa: E402
+from app.protocol import FaceBudget, FaceError, ProtocolError, parse  # noqa: E402
 from sim import acceptance, show_ledger  # noqa: E402
 from tests.test_replay import clock, same, show  # noqa: E402,F401
 
-FACE = {"type": "face", "t": 12.5, "smile": 0.4, "cheek": 0.2, "jaw": 0.1, "present": True}
+FACE = {"type": "face", "t": 1765200000.25, "smile": 0.4, "cheek": 0.2, "jaw": 0.1, "present": True}
 FIELDS = ("t", "smile", "cheek", "jaw", "present")
 
 
@@ -141,3 +142,24 @@ def test_a_flood_is_cut_to_the_steady_rate(tmp_path):
     for _ in range(200):
         send(FACE)
     assert len(read_session(log.path)) <= 51
+
+
+def test_a_millisecond_timestamp_is_refused_as_a_unit_bug():
+    with pytest.raises(FaceError):  # Date.now() without the /1000
+        _parse({**FACE, "t": 1765200000250})
+
+
+def test_protocol_and_log_agree_on_the_time_bound(tmp_path):
+    log = SessionLog(tmp_path)
+    at_cap = {k: v for k, v in {**FACE, "t": FACE_T_MAX}.items() if k != "type"}
+    assert _parse({**FACE, "t": FACE_T_MAX})["t"] == FACE_T_MAX
+    log.write("face", **at_cap)  # accepted by one, accepted by the other
+    with pytest.raises(FaceError):
+        _parse({**FACE, "t": FACE_T_MAX * 1.01})
+    with pytest.raises(ValueError):
+        log.write("face", **{**at_cap, "t": FACE_T_MAX * 1.01})
+
+
+def test_a_bad_face_row_is_a_face_error_so_the_socket_sends_no_reply():
+    with pytest.raises(FaceError):
+        _parse({**FACE, "smile": 2})

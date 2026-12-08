@@ -3,13 +3,17 @@ import json
 import math
 import time
 
-from app.log import KEY_LEVELS
+from app.log import FACE_T_MAX, KEY_LEVELS
 from app.tonight import MAX_FACT_CHARS, MAX_GIST_CHARS, MAX_GISTS, MAX_TONIGHT_FACTS
 from sim.env import AGES, ENERGIES, VENUES
 
 
 class ProtocolError(ValueError):
     pass
+
+
+class FaceError(ProtocolError):
+    """A bad face row. Kept apart because at 10 a second one error reply per row would flood the browser."""
 
 
 def _int(msg: dict, field: str) -> int:
@@ -25,17 +29,17 @@ FACE_FIELDS = {"type", "t", "smile", "cheek", "jaw", "present"}
 def _face(msg: dict) -> dict:
     """D-145: numbers only. The exact field set is the guard against an image or any free text riding along."""
     if set(msg) != FACE_FIELDS:
-        raise ProtocolError(f"face takes exactly {sorted(FACE_FIELDS - {'type'})}")
+        raise FaceError(f"face takes exactly {sorted(FACE_FIELDS - {'type'})}")
     if not isinstance(msg["present"], bool):
-        raise ProtocolError("present must be a boolean")
+        raise FaceError("present must be a boolean")
     out = {"type": "face", "present": msg["present"]}
-    for field, top in (("t", 1e9), ("smile", 1.0), ("cheek", 1.0), ("jaw", 1.0)):
+    for field, top in (("t", FACE_T_MAX), ("smile", 1.0), ("cheek", 1.0), ("jaw", 1.0)):
         value = msg[field]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= top:
-            raise ProtocolError(f"{field} must be a finite number from 0 to {top:g}")
+            raise FaceError(f"{field} must be a finite number from 0 to {top:g}")
         out[field] = float(value)
     if not out["present"] and (out["smile"] or out["cheek"] or out["jaw"]):
-        raise ProtocolError("smile, cheek and jaw must be 0 when no face is present")
+        raise FaceError("smile, cheek and jaw must be 0 when no face is present")
     return out
 
 
@@ -45,7 +49,7 @@ class FaceBudget:
 
     def __init__(self, rate: float = 20.0, burst: float = 50.0, clock=time.monotonic):
         self.rate, self.burst, self.clock = rate, burst, clock
-        self.tokens, self.last, self.dropped = burst, clock(), 0
+        self.tokens, self.last, self.dropped, self.rejected = burst, clock(), 0, 0
 
     def take(self) -> bool:
         now = self.clock()

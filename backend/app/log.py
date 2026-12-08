@@ -44,6 +44,8 @@ EVENTS = {
     "show_end": ("status",),
 }
 ENVELOPE = ("schema", "session", "at", "event")
+# `face.t` is epoch seconds; the cap rejects a browser sending milliseconds (about 1.8e12) instead of seconds (about 1.8e9).
+FACE_T_MAX = 1e10
 CHOICES = {
     ("show_start", "room"): ("live", "sim"),
     ("reaction", "source"): ("button", "detector", "sim"),
@@ -208,8 +210,8 @@ def validate(record: dict) -> None:
     if event == "face":
         if not isinstance(record["present"], bool):
             raise ValueError("face.present must be a boolean")
-        for key in ("t", "smile", "cheek", "jaw"):
-            if not _is_number(record[key]) or not 0 <= record[key] < 1e9 or (key != "t" and record[key] > 1):
+        for key, top in (("t", FACE_T_MAX), ("smile", 1), ("cheek", 1), ("jaw", 1)):
+            if not _is_number(record[key]) or not 0 <= record[key] <= top:
                 raise ValueError(f"face.{key} must be a number in range, got {record[key]!r}")
         if not record["present"] and (record["smile"] or record["cheek"] or record["jaw"]):
             raise ValueError("face features must be 0 when present is false")
