@@ -1,6 +1,7 @@
 """Client-to-server websocket messages, validated before anything else sees them (backend/README.md lists both ways)."""
 import json
 import math
+import time
 
 from app.log import KEY_LEVELS
 from app.tonight import MAX_FACT_CHARS, MAX_GIST_CHARS, MAX_GISTS, MAX_TONIGHT_FACTS
@@ -36,6 +37,25 @@ def _face(msg: dict) -> dict:
     if not out["present"] and (out["smile"] or out["cheek"] or out["jaw"]):
         raise ProtocolError("smile, cheek and jaw must be 0 when no face is present")
     return out
+
+
+class FaceBudget:
+    """Token bucket for face rows: 20 a second steady (twice the browser's 10 Hz), with room for 50 at once so the
+    backlog after an event-loop stall is kept rather than dropped. Only a client sending far too fast loses rows."""
+
+    def __init__(self, rate: float = 20.0, burst: float = 50.0, clock=time.monotonic):
+        self.rate, self.burst, self.clock = rate, burst, clock
+        self.tokens, self.last, self.dropped = burst, clock(), 0
+
+    def take(self) -> bool:
+        now = self.clock()
+        self.tokens = min(self.burst, self.tokens + (now - self.last) * self.rate)
+        self.last = now
+        if self.tokens >= 1:
+            self.tokens -= 1
+            return True
+        self.dropped += 1
+        return False
 
 
 def _texts(value, field: str, most: int, longest: int) -> list[str]:

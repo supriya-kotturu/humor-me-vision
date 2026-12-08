@@ -12,7 +12,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "backend"))
 
 from app.director import finished_bits, load_director  # noqa: E402
 from app.log import SessionLog, read_session  # noqa: E402
-from app.protocol import ProtocolError, parse  # noqa: E402
+from app.protocol import FaceBudget, ProtocolError, parse  # noqa: E402
 from sim import acceptance, show_ledger  # noqa: E402
 from tests.test_replay import clock, same, show  # noqa: E402,F401
 
@@ -56,7 +56,7 @@ def test_a_non_finite_number_is_refused(field, value):
 
 def _handler(running, tmp_path):
     main = pytest.importorskip("fastapi") and importlib.import_module("app.main")
-    live = types.SimpleNamespace(running=running, log=SessionLog(tmp_path))
+    live = types.SimpleNamespace(running=running, log=SessionLog(tmp_path), face_budget=FaceBudget())
     return (lambda msg: main._log_face(live, _parse(msg))), live.log
 
 
@@ -107,3 +107,37 @@ def test_a_schema_1_log_has_no_face_rows(tmp_path):
     path.write_text(json.dumps(row) + "\n")
     with pytest.raises(ValueError, match="face"):
         read_session(path)
+
+
+class _Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_the_budget_keeps_a_steady_10_hz_stream():
+    clock = _Clock()
+    budget = FaceBudget(clock=clock)
+    kept = 0
+    for _ in range(600):  # a minute at 10 Hz
+        clock.now += 0.1
+        kept += budget.take()
+    assert kept == 600 and budget.dropped == 0
+
+
+def test_the_budget_keeps_a_stall_backlog_but_drops_a_flood():
+    clock = _Clock()
+    budget = FaceBudget(clock=clock)
+    clock.now += 3.0  # a 3 s stall: 30 queued rows arrive at once
+    assert all(budget.take() for _ in range(30))
+    flood = sum(budget.take() for _ in range(1000))  # then a runaway client, all in the same instant
+    assert flood == 20 and budget.dropped == 980  # only what was left of the burst
+
+
+def test_a_flood_is_cut_to_the_steady_rate(tmp_path):
+    send, log = _handler(True, tmp_path)
+    for _ in range(200):
+        send(FACE)
+    assert len(read_session(log.path)) <= 51

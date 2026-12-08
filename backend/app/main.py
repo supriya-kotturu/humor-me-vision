@@ -17,7 +17,7 @@ from app.live import AnnouncedSim, BankOnlySafety, ButtonSource, WebSocketPlayer
 from app.log import SESSIONS, SessionLog, read_session
 from app.pauses import Pauses
 from app.predict import enabled as predict_enabled
-from app.protocol import ProtocolError, check_pause, parse
+from app.protocol import FaceBudget, ProtocolError, check_pause, parse
 from app.recording import Recorder
 from app.rooms import REACTION, RealClock
 from app.show import UniformSelector, run_show
@@ -230,6 +230,10 @@ def _log_face(live: types.SimpleNamespace, msg: dict) -> None:
     """One cheap append, no reply: at ~10 a second an error message per row would only add noise."""
     if not live.running:
         return
+    if not live.face_budget.take():
+        if live.face_budget.dropped == 1:
+            log.warning("face rows arriving faster than %g a second; dropping the excess", live.face_budget.rate)
+        return
     try:
         live.log.write("face", **{k: v for k, v in msg.items() if k != "type"})
     except (ValueError, OSError):
@@ -315,7 +319,8 @@ async def session(ws: WebSocket) -> None:
     await ws.accept()
     played: asyncio.Queue = asyncio.Queue()
     live = types.SimpleNamespace(source=None, recorder=None, late=False, health=None, log=None,
-                                 clock=None, pauses=Pauses(), running=False)  # late: audio was asked for and ended
+                                 clock=None, pauses=Pauses(), running=False,
+                                 face_budget=FaceBudget())  # late: audio was asked for and ended
     show = None
     try:
         while True:  # keeps running while the show does, so keys and "played" are heard
