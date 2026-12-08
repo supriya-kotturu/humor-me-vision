@@ -18,6 +18,7 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      "public/mediapipe/**", // copied from node_modules at install (prepare-face.mjs), not our code
     ],
   },
 ];

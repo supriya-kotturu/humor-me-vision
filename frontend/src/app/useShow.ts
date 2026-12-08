@@ -151,7 +151,6 @@ export function useShow() {
       // A late close from the previous show must not touch this one's window or state.
       stopMic();
       stopFace();
-      let faceStarted = false;
       const old = socketRef.current;
       if (old) {
         old.onopen = old.onclose = old.onerror = old.onmessage = null;
@@ -162,6 +161,30 @@ export function useShow() {
       socketRef.current = socket;
       let finished = false;
       let failed = false;
+
+      // Opened at launch, not at the first line, so the model and camera are ready before the neutral-face baseline
+      // starts. Rows sent before the server opens the show's log are dropped there, harmlessly.
+      if (setup.face) {
+        const token = ++faceToken.current;
+        startFaceCapture(setup.faceDelegate ?? "CPU", {
+          onRow: (row) => {
+            if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(row));
+          },
+          onStats: setFaceStats,
+        }).then(
+          (stop) => {
+            if (token === faceToken.current && socket.readyState !== WebSocket.CLOSED) {
+              stopFaceRef.current = stop;
+              setFaceOn(true);
+            } else stop();
+          },
+          (error) => {
+            if (token !== faceToken.current) return;
+            const why = error instanceof Error ? error.message : String(error);
+            setNotice(`Couldn't read your face (${why}). The show goes on without it.`);
+          },
+        );
+      }
 
       socket.onopen = () =>
         socket.send(
@@ -209,29 +232,6 @@ export function useShow() {
             setLyrics((old) => ({ prev: old.current, current: msg.text, next, source, bit, lastBit: bit ?? old.lastBit }));
             setNotice("");
             setState("speaking");
-            // Rows before the show has a log would be dropped, so the camera waits for the first line.
-            if (setup.face && !faceStarted) {
-              faceStarted = true;
-              const token = ++faceToken.current;
-              startFaceCapture(setup.faceDelegate ?? "CPU", {
-                onRow: (row) => {
-                  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(row));
-                },
-                onStats: setFaceStats,
-              }).then(
-                (stop) => {
-                  if (token === faceToken.current && socket.readyState === WebSocket.OPEN) {
-                    stopFaceRef.current = stop;
-                    setFaceOn(true);
-                  } else stop();
-                },
-                (error) => {
-                  if (token !== faceToken.current) return;
-                  const why = error instanceof Error ? error.message : String(error);
-                  setNotice(`Couldn't read your face (${why}). The show goes on without it.`);
-                },
-              );
-            }
           } else if (msg.type === "reaction_window" || msg.type === "bit_window") {
             if (msg.state === "open") {
               windowRef.current = { bit: msg.bit, joke: msg.type === "bit_window" ? null : msg.joke };
