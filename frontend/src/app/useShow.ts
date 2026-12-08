@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactionKey, Room } from "./reactionKeys";
 import { startRecorder } from "./recorder";
+import { startFaceCapture, type FaceDelegate, type FaceStats } from "./faceCapture";
 
 const WS_URL = "ws://localhost:8000/ws";
 const FLASH_MS = 700;
@@ -36,6 +37,9 @@ export type ShowSetup = {
   operator: string;
   room: Room;
   consent: boolean;
+  // Read the operator's face in the browser for the reward (D-145); numbers only, never an image.
+  face?: boolean;
+  faceDelegate?: FaceDelegate;
   // The joke writer the operator picked (D-127); left out when the backend offers no choice.
   writer?: string;
   // The writer version and the distinct pick (D-129); left out when the backend offers no choice.
@@ -60,6 +64,8 @@ export function useShow() {
   const [endStatus, setEndStatus] = useState<EndStatus | null>(null);
   const [rating, setRating] = useState<RatingState | null>(null);
   const [paused, setPaused] = useState(false);
+  const [faceOn, setFaceOn] = useState(false);
+  const [faceStats, setFaceStats] = useState<FaceStats | null>(null);
   // What the browser last asked for and the server has not answered yet, so a refusal can be undone.
   const pendingPauseRef = useRef<"pause" | "resume" | null>(null);
   const pausedRef = useRef(false);
@@ -76,6 +82,16 @@ export function useShow() {
   const stopMicRef = useRef<(() => void) | null>(null);
 
   const micToken = useRef(0);
+  const stopFaceRef = useRef<(() => void) | null>(null);
+  const faceToken = useRef(0);
+
+  const stopFace = useCallback(() => {
+    faceToken.current++; // a camera still opening must stop as soon as it opens
+    stopFaceRef.current?.();
+    stopFaceRef.current = null;
+    setFaceOn(false);
+    setFaceStats(null);
+  }, []);
 
   const stopMic = useCallback(() => {
     micToken.current++; // a microphone still opening must stop as soon as it opens
@@ -86,6 +102,7 @@ export function useShow() {
   useEffect(
     () => () => {
       stopMicRef.current?.();
+      stopFaceRef.current?.();
       const socket = socketRef.current;
       if (socket) {
         socket.onclose = null;
@@ -133,6 +150,8 @@ export function useShow() {
 
       // A late close from the previous show must not touch this one's window or state.
       stopMic();
+      stopFace();
+      let faceStarted = false;
       const old = socketRef.current;
       if (old) {
         old.onopen = old.onclose = old.onerror = old.onmessage = null;
@@ -164,6 +183,7 @@ export function useShow() {
       };
       socket.onclose = () => {
         stopMic();
+        stopFace();
         pendingPauseRef.current = null;
         setPaused(false); // nobody is left to resume the show, and the context must not stay suspended
         void context.resume();
@@ -189,6 +209,29 @@ export function useShow() {
             setLyrics((old) => ({ prev: old.current, current: msg.text, next, source, bit, lastBit: bit ?? old.lastBit }));
             setNotice("");
             setState("speaking");
+            // Rows before the show has a log would be dropped, so the camera waits for the first line.
+            if (setup.face && !faceStarted) {
+              faceStarted = true;
+              const token = ++faceToken.current;
+              startFaceCapture(setup.faceDelegate ?? "CPU", {
+                onRow: (row) => {
+                  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(row));
+                },
+                onStats: setFaceStats,
+              }).then(
+                (stop) => {
+                  if (token === faceToken.current && socket.readyState === WebSocket.OPEN) {
+                    stopFaceRef.current = stop;
+                    setFaceOn(true);
+                  } else stop();
+                },
+                (error) => {
+                  if (token !== faceToken.current) return;
+                  const why = error instanceof Error ? error.message : String(error);
+                  setNotice(`Couldn't read your face (${why}). The show goes on without it.`);
+                },
+              );
+            }
           } else if (msg.type === "reaction_window" || msg.type === "bit_window") {
             if (msg.state === "open") {
               windowRef.current = { bit: msg.bit, joke: msg.type === "bit_window" ? null : msg.joke };
@@ -255,6 +298,7 @@ export function useShow() {
             setPaused(false);
             void context.resume();
             stopMic();
+            stopFace();
             closeWindow();
             setEndStatus(msg.status === "aborted" ? "aborted" : "finished");
             setState("done");
@@ -282,7 +326,7 @@ export function useShow() {
         }
       };
     },
-    [closeWindow, stopMic],
+    [closeWindow, stopMic, stopFace],
   );
 
   // Pausing freezes playback: the line in progress stops mid-word, and the server waits for its `played` without a
@@ -330,6 +374,6 @@ export function useShow() {
 
   return {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
-    paused, togglePause, writer,
+    paused, togglePause, writer, faceOn, faceStats,
   };
 }

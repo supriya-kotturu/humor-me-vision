@@ -136,6 +136,8 @@ cd ..
 cd frontend && npm install && cd ..
 ```
 
+Optional, for the face reward (D-145): `cd frontend && npm run face:model` downloads the 3.7 MB face model once (checksum checked; the WASM is copied on install). Without it the show runs with no face rows.
+
 ## Running things
 
 ### Build the transcript dataset (paused)

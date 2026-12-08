@@ -33,7 +33,7 @@ const STATUS: Record<ShowState, string> = {
 export default function Home() {
   const {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
-    paused, togglePause, writer,
+    paused, togglePause, writer, faceOn, faceStats,
   } = useShow();
   const [setup, setSetup] = useState<ShowSetup>({
     venue: "bar",
@@ -42,6 +42,8 @@ export default function Home() {
     operator: "",
     room: "sim",
     consent: false,
+    face: false,
+    faceDelegate: "CPU",
     debug: false,
   });
   const [debug, setDebug] = useState(false); // the show screen's own toggle, seeded from the setup form
@@ -88,7 +90,7 @@ export default function Home() {
     setConfirming(false);
     setDebug(!!setup.debug);
     start(setup);
-    set({ consent: false }); // consent is for one show; the next one asks again
+    set({ consent: false, face: false }); // consent is for one show; the next one asks again
   };
 
   const onSubmit = (event: React.FormEvent) => {
@@ -167,6 +169,12 @@ export default function Home() {
             <span className={styles.thumb} />
           </span>
         </button>
+      )}
+      {busy && faceOn && (
+        <p className={styles.camera} role="status">
+          camera on
+          {debug && faceStats && ` · ${faceStats.fps.toFixed(1)} fps · ${faceStats.medianMs.toFixed(0)} ms median`}
+        </p>
       )}
       {showing && (
         <RoomStrip
@@ -328,6 +336,10 @@ export default function Home() {
               <input type="checkbox" checked={setup.consent} onChange={(e) => set({ consent: e.target.checked })} />
               Record the audience&apos;s sound. Tick only if they were told and said yes.
             </label>
+            <label className={styles.consent}>
+              <input type="checkbox" checked={!!setup.face} onChange={(e) => set({ face: e.target.checked })} />
+              Read my face for the reward: numbers only, no image leaves this browser.
+            </label>
           </section>
 
           <label className={styles.consent}>
@@ -338,6 +350,14 @@ export default function Home() {
           {/* Closed by default; both panels still mount, so their defaults reach the setup unopened. */}
           <details className={styles.more}>
             <summary>More options (you can skip these)</summary>
+            <label className={styles.consent}>
+              Face reader runs on
+              <select value={setup.faceDelegate} onChange={(e) => set({ faceDelegate: e.target.value === "GPU" ? "GPU" : "CPU" })}>
+                <option value="CPU">CPU</option>
+                <option value="GPU">GPU</option>
+              </select>
+              (unmeasured which is better: the GPU is full with the writer, the CPU with speech)
+            </label>
             <WriterPicker onChange={(choice) => set(choice)} />
             <TonightPanel onChange={(tonight) => set({ tonight })} />
           </details>
