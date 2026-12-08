@@ -1,8 +1,8 @@
 // One processed camera frame: blendshape scores in 0..1, or no face.
-export type FaceFrame = { smile: number; cheek: number; jaw: number; present: boolean };
+export type FaceFrame = { smile: number; squint: number; jaw: number; present: boolean };
 
 // The `face` message the server accepts (D-145): numbers only, exactly these fields.
-export type FaceRow = { type: "face"; t: number; smile: number; cheek: number; jaw: number; present: boolean };
+export type FaceRow = { type: "face"; t: number; smile: number; squint: number; jaw: number; present: boolean };
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 
@@ -16,13 +16,13 @@ export function summarizeWindow(frames: FaceFrame[], startMs: number, endMs: num
   if (frames.length === 0) return null;
   const seen = frames.filter((f) => f.present);
   const t = (startMs + endMs) / 2000;
-  if (seen.length * 2 < frames.length) return { type: "face", t, smile: 0, cheek: 0, jaw: 0, present: false };
+  if (seen.length * 2 < frames.length) return { type: "face", t, smile: 0, squint: 0, jaw: 0, present: false };
   const mean = (pick: (f: FaceFrame) => number) => clamp(seen.reduce((sum, f) => sum + pick(f), 0) / seen.length);
   return {
     type: "face",
     t,
     smile: mean((f) => f.smile),
-    cheek: mean((f) => f.cheek),
+    squint: mean((f) => f.squint),
     jaw: mean((f) => f.jaw),
     present: true,
   };

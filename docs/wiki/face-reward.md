@@ -12,8 +12,9 @@ The reward stays one number per bit, on the same 0 to 3 scale, and a key press s
 ## What the browser reads
 
 MediaPipe's Face Landmarker runs in the browser and gives 52 **blendshapes** per frame: numbers from 0 to 1 for each face
-movement. We keep three groups: `mouthSmile` (left, right), `cheekSquint` (left, right) and `jawOpen`. A **Duchenne smile**
-lifts the cheeks as well as the mouth, so the cheek number helps tell a real smile from a polite one.
+movement. We keep three groups: `mouthSmile` (left, right), `eyeSquint` (left, right) and `jawOpen`. A **Duchenne smile**
+lifts the cheeks and narrows the eyes as well as moving the mouth, so the squint number helps tell a real smile from a
+polite one. MediaPipe also has `cheekSquint`, but it read about 0 for a whole live show, so we don't use it.
 
 ## Why only the browser
 

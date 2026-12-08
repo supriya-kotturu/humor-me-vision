@@ -20,11 +20,12 @@ const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math
 
 function blendshapes(landmarker: FaceLandmarker, video: HTMLVideoElement): FaceFrame {
   const categories = landmarker.detectForVideo(video, performance.now()).faceBlendshapes[0]?.categories;
-  if (!categories) return { smile: 0, cheek: 0, jaw: 0, present: false };
+  if (!categories) return { smile: 0, squint: 0, jaw: 0, present: false };
   const score = (name: string) => categories.find((c) => c.categoryName === name)?.score ?? 0;
   return {
     smile: (score("mouthSmileLeft") + score("mouthSmileRight")) / 2,
-    cheek: (score("cheekSquintLeft") + score("cheekSquintRight")) / 2,
+    // eyeSquint, not cheekSquint: MediaPipe's cheekSquint stayed under 1e-5 for a whole live show (D-145 addendum).
+    squint: (score("eyeSquintLeft") + score("eyeSquintRight")) / 2,
     jaw: score("jawOpen"),
     present: true,
   };

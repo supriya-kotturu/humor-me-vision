@@ -23,7 +23,7 @@ def _int(msg: dict, field: str) -> int:
     return value
 
 
-FACE_FIELDS = {"type", "t", "smile", "cheek", "jaw", "present"}
+FACE_FIELDS = {"type", "t", "smile", "squint", "jaw", "present"}
 
 
 def _face(msg: dict) -> dict:
@@ -33,13 +33,13 @@ def _face(msg: dict) -> dict:
     if not isinstance(msg["present"], bool):
         raise FaceError("present must be a boolean")
     out = {"type": "face", "present": msg["present"]}
-    for field, top in (("t", FACE_T_MAX), ("smile", 1.0), ("cheek", 1.0), ("jaw", 1.0)):
+    for field, top in (("t", FACE_T_MAX), ("smile", 1.0), ("squint", 1.0), ("jaw", 1.0)):
         value = msg[field]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= top:
             raise FaceError(f"{field} must be a finite number from 0 to {top:g}")
         out[field] = float(value)
-    if not out["present"] and (out["smile"] or out["cheek"] or out["jaw"]):
-        raise FaceError("smile, cheek and jaw must be 0 when no face is present")
+    if not out["present"] and (out["smile"] or out["squint"] or out["jaw"]):
+        raise FaceError("smile, squint and jaw must be 0 when no face is present")
     return out
 
 
