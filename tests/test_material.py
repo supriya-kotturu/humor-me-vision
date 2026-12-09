@@ -31,16 +31,16 @@ def row(topic, at, event="material"):
 
 def test_a_draw_is_deterministic_for_a_seed_and_twice_the_same_without_a_play():
     a, b = mat(7), mat(7)
-    assert a.draw(0, "mixed") == b.draw(0, "mixed") == a.draw(0, "mixed")
-    assert a.draw(0, "mixed")["sheet_id"] == "character-v1" and a.draw(0, "mixed")["list_id"] == "topics-v1"
-    assert len({mat(s).draw(0, "mixed")["topic"] for s in range(20)}) > 1  # the seed matters
+    assert a.draw(0, "mixed", "bar") == b.draw(0, "mixed", "bar") == a.draw(0, "mixed", "bar")
+    assert a.draw(0, "mixed", "bar")["sheet_id"] == "character-v1" and a.draw(0, "mixed", "bar")["list_id"] == "topics-v1"
+    assert len({mat(s).draw(0, "mixed", "bar")["topic"] for s in range(20)}) > 1  # the seed matters
 
 
 def test_a_topic_played_this_show_is_not_drawn_again_and_facts_rotate():
     m = mat()
     seen_topics, seen_facts = [], []
     for bit in range(3):
-        d = m.draw(bit, "mixed")
+        d = m.draw(bit, "mixed", "bar")
         assert len(d["facts"]) == 2 and not d["recycled"]
         seen_topics.append(d["topic"])
         seen_facts += d["facts"]
@@ -49,8 +49,8 @@ def test_a_topic_played_this_show_is_not_drawn_again_and_facts_rotate():
 
 
 def test_a_topic_used_in_an_earlier_show_is_skipped():
-    first = mat(3).draw(0, "mixed")["topic"]
-    later = mat(3, history={material.normalise(first): 10.0}).draw(0, "mixed")
+    first = mat(3).draw(0, "mixed", "bar")["topic"]
+    later = mat(3, history={material.normalise(first): 10.0}).draw(0, "mixed", "bar")
     assert later["topic"] != first and not later["recycled"]
 
 
@@ -58,28 +58,53 @@ def test_a_teen_room_skips_adult_topics_a_standard_room_may_draw_them():
     for seed in range(30):
         m = mat(seed)
         for bit in range(6):  # all 6 teen-safe topics, so no draw may be adult
-            d = m.draw(bit, "teens")
+            d = m.draw(bit, "teens", "bar")
             assert d["topic"] not in ("topic 2", "topic 5")
             m.played(bit, d)
-    assert any(mat(s).draw(0, "mixed")["topic"] in ("topic 2", "topic 5") for s in range(30))
+    assert any(mat(s).draw(0, "mixed", "bar")["topic"] in ("topic 2", "topic 5") for s in range(30))
+
+
+@pytest.mark.parametrize("venue", ["company_event", "showcase"])
+def test_an_adult_topic_is_drawn_only_in_a_bar_room(venue):
+    # A company event with adults once got two bar topics; the S2 training pool gives them to bar rooms only.
+    for seed in range(30):
+        m = mat(seed)
+        for bit in range(6):
+            d = m.draw(bit, "mixed", venue)
+            assert d["topic"] not in ("topic 2", "topic 5")
+            m.played(bit, d)
+
+
+def test_the_show_passes_its_venue_to_the_draw():
+    seen = []
+
+    class Spy:
+        def draw(self, bit, age, venue):
+            seen.append((age, venue))
+            return None
+
+    g = generate.ThreadGenerator.__new__(generate.ThreadGenerator)  # only _draw is exercised; no client needed
+    g.material, g.tonight = Spy(), None
+    g._draw(0, {**CTX, "venue": "company_event", "age": "mixed"})
+    assert seen == [("mixed", "company_event")]
 
 
 def test_when_every_topic_is_used_the_least_recently_used_is_recycled():
     history = {material.normalise(t): float(10 + i) for i, (t, *_) in enumerate(TOPICS)}
-    d = mat(history=history).draw(0, "mixed")
+    d = mat(history=history).draw(0, "mixed", "bar")
     assert d["topic"] == "topic 0" and d["recycled"]
     # this show's own plays count as the latest
     m = mat(history=history)
-    m.played(0, m.draw(0, "mixed"))
-    assert m.draw(2, "mixed")["topic"] == "topic 1"
+    m.played(0, m.draw(0, "mixed", "bar"))
+    assert m.draw(2, "mixed", "bar")["topic"] == "topic 1"
 
 
 def test_a_teen_room_recycles_only_among_teen_safe_topics():
     history = {material.normalise(t): float(i) for i, (t, *_) in enumerate(TOPICS)}  # topic 2 is the oldest adult one
-    d = mat(history=history).draw(0, "teens")
+    d = mat(history=history).draw(0, "teens", "bar")
     assert d["topic"] == "topic 0" and d["recycled"]
     history["topic 0"] = history["topic 1"] = 99.0
-    assert mat(history=history).draw(0, "teens")["topic"] == "topic 3"
+    assert mat(history=history).draw(0, "teens", "bar")["topic"] == "topic 3"
 
 
 def test_every_third_bit_takes_a_character_topic_the_rest_everyday():
@@ -87,7 +112,7 @@ def test_every_third_bit_takes_a_character_topic_the_rest_everyday():
     m = mat(topics=[(f"c{i}", False, "character") for i in range(4)] + [(f"e{i}", False, "everyday") for i in range(8)])
     got = []
     for bit in range(8):
-        d = m.draw(bit, "mixed")
+        d = m.draw(bit, "mixed", "bar")
         got.append((d["from"], d["topic"][0]))
         m.played(bit, d)
     assert [g[0] for g in got] == ["everyday", "character", "everyday", "everyday", "character", "everyday", "everyday",
@@ -99,20 +124,20 @@ def test_an_empty_pool_falls_back_to_the_other_before_recycling():
     m = mat(topics=[("c0", False, "character"), ("e0", False, "everyday"), ("e1", False, "everyday")])
     drawn = []
     for bit in range(3):  # bit 1 takes c0; bit 4 wants character but none is left
-        d = m.draw(bit, "mixed")
+        d = m.draw(bit, "mixed", "bar")
         drawn.append((d["topic"], d["recycled"]))
         m.played(bit, d)
     assert drawn[1] == ("c0", False) and {drawn[0][0], drawn[2][0]} == {"e0", "e1"} and not drawn[0][1] and not drawn[2][1]
-    d = m.draw(4, "mixed")  # every topic used: recycle within the bit's own pool (character), the oldest play
+    d = m.draw(4, "mixed", "bar")  # every topic used: recycle within the bit's own pool (character), the oldest play
     assert d["recycled"] and d["from"] == "character" and d["topic"] == "c0"
 
 
 def test_playing_a_bit_twice_spends_it_once():
     m = mat()
-    d = m.draw(0, "mixed")
+    d = m.draw(0, "mixed", "bar")
     m.played(0, d)
     m.played(0, d)
-    assert m.draw(1, "mixed")["facts"] != d["facts"] and len(m._topic_plays) == 1
+    assert m.draw(1, "mixed", "bar")["facts"] != d["facts"] and len(m._topic_plays) == 1
 
 
 def test_used_topics_reads_every_show_and_keeps_the_latest_time():
@@ -162,7 +187,7 @@ def test_with_material_on_the_user_json_and_one_paragraph_are_added(prompt_id):
     system, user = w.calls[0]
     assert system == generate.PROMPTS[prompt_id].format(mode="cynic", mode_note=generate.MODES["cynic"], jokes=5,
                                                         teens="") + "\n\n" + generate.MATERIAL_PARAGRAPH
-    assert user["topic"] == mat().draw(0, "mixed")["topic"] and len(user["robot_facts"]) == 2
+    assert user["topic"] == mat().draw(0, "mixed", "bar")["topic"] and len(user["robot_facts"]) == 2
     assert g.generator_id == f"{prompt_id}+mat-v1:w"
 
 
@@ -293,7 +318,7 @@ def test_the_d117_paragraph_and_suffix_are_unchanged():
 def test_the_topic_variant_draws_the_same_topics_as_full_but_no_facts():
     full, topic = mat(seed=4), tmat(seed=4)
     for bit in range(5):
-        f, t = full.draw(bit, "mixed"), topic.draw(bit, "mixed")
+        f, t = full.draw(bit, "mixed", "bar"), topic.draw(bit, "mixed", "bar")
         assert (t["topic"], t["from"], t["recycled"]) == (f["topic"], f["from"], f["recycled"])
         assert t["facts"] == [] and t["variant"] == "topic" and f["variant"] == "full" and len(f["facts"]) == 2
         full.played(bit, f)
@@ -310,7 +335,7 @@ def test_topic_only_request_has_no_facts_key_and_its_own_paragraph_and_suffix():
     base = generate.PROMPTS[generate.PROMPT_ID].format(mode="cynic", mode_note=generate.MODES["cynic"], jokes=5, teens="")
     assert system == base + "\n\n" + generate.TOPIC_PARAGRAPH and D117_PARAGRAPH not in system
     assert set(user) == {"venue", "energy", "premises_already_told", "topic"} and "robot_facts" not in user
-    assert user["topic"] == tmat().draw(0, "mixed")["topic"]
+    assert user["topic"] == tmat().draw(0, "mixed", "bar")["topic"]
     assert g.generator_id == f"{generate.PROMPT_ID}+mat-topic-v1:w"
     assert "fact" not in generate.TOPIC_PARAGRAPH.lower()
 
@@ -323,7 +348,7 @@ def test_the_topic_variant_spends_a_topic_when_played_and_logs_empty_facts_and_t
     row_ = g.material_row(0)
     assert row_["facts"] == [] and row_["variant"] == "topic" and row_["sheet_id"] is None and row_["list_id"] == "topics-v1"
     validate(mrow(**row_))
-    assert g.material.draw(1, "mixed")["topic"] != row_["topic"]
+    assert g.material.draw(1, "mixed", "bar")["topic"] != row_["topic"]
 
 
 def test_the_setting_selects_the_variant_and_one_keeps_its_old_meaning():
@@ -377,24 +402,24 @@ def test_the_everyday_variant_draws_only_everyday_topics_and_never_robot_life_ev
     assert {src for *_, src in m.topics} == {"everyday"} and len(m.topics) == 6
     seen = []
     for bit in range(14):  # more bits than topics: the recycled draws stay in the same pool
-        d = m.draw(bit, "mixed")
+        d = m.draw(bit, "mixed", "bar")
         assert d["from"] == "everyday" and d["facts"] == [] and d["variant"] == "everyday" and d["list_id"] == "topics-v2"
         assert d["sheet_id"] is None and d["topic"] in {t for t, _, src in V2 if src == "everyday"}
         m.played(bit, d)
         seen.append(d["topic"])
-    assert len(set(seen[:6])) == 6 and any(m.draw(b, "mixed")["recycled"] for b in (14,))
+    assert len(set(seen[:6])) == 6 and any(m.draw(b, "mixed", "bar")["recycled"] for b in (14,))
 
 
 def test_the_everyday_variant_ignores_the_character_cadence():
     for bit in (0, 1, 4, 7):  # topics-v1's character bits
-        assert emat().draw(bit, "mixed")["from"] == "everyday"
+        assert emat().draw(bit, "mixed", "bar")["from"] == "everyday"
 
 
 def test_the_everyday_variant_skips_adult_topics_outside_standard_ages_and_keeps_them_for_adults():
     adult = {t for t, a, _ in V2 if a}
-    teen = [emat(s).draw(b, "teens")["topic"] for s in range(10) for b in range(2)]
+    teen = [emat(s).draw(b, "teens", "bar")["topic"] for s in range(10) for b in range(2)]
     assert not adult & set(teen)
-    assert any(emat(s).draw(0, "mixed")["topic"] in adult for s in range(30))
+    assert any(emat(s).draw(0, "mixed", "bar")["topic"] in adult for s in range(30))
 
 
 def test_the_everyday_variant_reads_topics_v2_and_keeps_only_its_everyday_entries():
