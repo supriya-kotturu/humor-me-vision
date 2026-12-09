@@ -90,7 +90,7 @@ JSONL, one file per show in `data/sessions/`. Every row has `schema: 2`, `sessio
 
 | Event | Fields |
 |---|---|
-| `show_start` | `room` (`live`\|`sim`), `context` (`venue`, `energy`, `age`), `policy` (name, ε, α, prior), `generator_id`, `selector_id`, `git_sha`, `operator`, `audio` (consent, path or null). Optional (v2, no bump): `rate_lines` (false = the operator rated only whole bits, so the log has no `reaction` rows; absent means true) and `face` (`requested`, `delegate` CPU/GPU/null, `failed` if the camera failed before the log existed) (D-145); `smile_readout` (true = the operator saw their smile after each bit rating; absent means false) |
+| `show_start` | `room` (`live`\|`sim`), `context` (`venue`, `energy`, `age`), `policy` (name, ε, α, prior), `generator_id`, `selector_id`, `git_sha`, `operator`, `audio` (consent, path or null). Optional (v2, no bump): `rate_lines` (false = the operator rated only whole bits, so the log has no `reaction` rows; absent means true) and `face` (`requested`, `delegate` CPU/GPU/null, `failed` if the camera failed before the log existed) (D-145); `smile_readout` (true = the operator saw their smile after each bit rating; absent means false), `show_learnt` (true = the end message told the browser the modes and `learnt`; absent means false) |
 | `bit_decision` | `bit`, raw `obs` (`t`, `n_bits`, `context`, `last_mode`), `scores` per mode, `greedy`, `action`, `probs` |
 | `candidates` | `bit`, `joke`, `prompt_id`, `prompt`, `generator_id`, `items` (text, verdict, reason), optional `threads_lost` (a short reason per generator call that gave no thread, D-110; empty when none, absent in older logs) |
 | `joke_played` | `bit`, `joke`, `chosen`, `pick_prob`, `text`, `tts_seconds`, `audio_seconds`, `audio_start_at`, `audio_end_at` |
@@ -105,7 +105,7 @@ JSONL, one file per show in `data/sessions/`. Every row has `schema: 2`, `sessio
 | `rating` | `value` (1–5) |
 | `face` | `t` (the browser's frame time, `Date.now()` at the centre of its 100 ms window; same OS clock as `at`, so `at - t` is the arrival lag and a negative value is a clock fault), `smile`, `squint` (eyeSquint; the first live show, `5783b7d24e3a`, logged `cheek` instead and still reads), `jaw` (0–1) and `present`: the browser's face features, about 10 a second while a show runs; numbers only, never an image (D-145). Features are 0 when `present` is false. Replay, acceptance and the ledger ignore it (v2, no bump) |
 | `face_status` | `state` (`failed`\|`stopped`), `reason`: why face capture failed or stopped after `show_start`, text of at most 200 characters, never image data (D-145). Replay and the ledger ignore it (v2, no bump) |
-| `show_end` | `status` (`finished`\|`aborted`) |
+| `show_end` | `status` (`finished`\|`aborted`); optional `learnt`: `{ref, modes: [{mode, before, after, bits, learned}]}`, the director's mean expected reward per mode for a fixed reference observation of tonight's room (`ref`), before the first bit and after the last, and the bits played and rated in each mode (D-145 addendum). Absent in older logs |
 
 Log raw context, never computed feature vectors. Replay recomputes `last_reward` from the labels.
 

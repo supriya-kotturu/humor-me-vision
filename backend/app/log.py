@@ -63,7 +63,8 @@ CHOICES = {
 # show_start.rate_lines (D-145): false when the operator rated only whole bits, so the log has no `reaction` rows; absent
 # before it, which is true. show_start.smile_readout (D-145): true when the operator saw their smile after each bit rating;
 # absent before it, which is false. show_end.learnt (D-145 addendum): the director's expected reward per mode for tonight's
-# room before and after the show, and the bits tried; absent in an older log. show_start.face: {requested, delegate, failed?}; absent in a log that did not say.
+# room before and after the show, and the bits tried; absent in an older log. show_start.show_learnt: true when the browser was sent the modes and
+# learnt numbers for its end screen; absent before it, which is false. show_start.face: {requested, delegate, failed?}; absent in a log that did not say.
 OPTIONAL_CHOICES = {("bridge", "kind"): ("filler", "cached"), ("show_start", "pick_rule"): ("uniform", "distinct-v1"),
                     ("show_start", "audience"): ("self", "room"), ("bit_end", "reward_from"): ("bit_label", "line_mean")}
 # Optional numbers of a `prep` row (null when the voice cannot split the render into queue and synthesis)
@@ -133,6 +134,8 @@ def validate(record: dict) -> None:
             raise ValueError("show_start.rate_lines must be true or false")
         if "smile_readout" in record and not isinstance(record["smile_readout"], bool):
             raise ValueError("show_start.smile_readout must be true or false")
+        if "show_learnt" in record and not isinstance(record["show_learnt"], bool):
+            raise ValueError("show_start.show_learnt must be true or false")
         if "face" in record:
             _need_keys("show_start.face", record["face"], ("requested", "delegate"))
             if not isinstance(record["face"]["requested"], bool) or record["face"]["delegate"] not in (None, "CPU", "GPU"):

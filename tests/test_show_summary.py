@@ -113,3 +113,11 @@ def test_an_old_log_has_bits_but_no_learnt():
             {"event": "show_end", "status": "finished"}]
     assert end_summary(rows) == {"bits": [{"bit": 0, "mode": "cynic", "level": 2, "key": "K"}]}
     assert end_summary([]) == {}
+
+
+def test_show_start_validates_show_learnt_only_as_a_bool(tmp_path):
+    log = SessionLog(tmp_path)
+    log.write("show_start", **{**VALID["show_start"], "show_learnt": True})
+    log.write("show_start", **VALID["show_start"])
+    with pytest.raises(ValueError):
+        log.write("show_start", **{**VALID["show_start"], "show_learnt": "yes"})

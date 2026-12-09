@@ -313,7 +313,7 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
                            audio=audio, git_sha=sha, config=reaction_config, fallback=fallback,
                            bridge_lines=bridge_lines, cached=pool.bits, cache_info=pool,
                            predict=predict_enabled(), pick_rule=pick_rule, audience=msg["audience"],
-                           rate_lines=msg["rate_lines"], smile_readout=msg["smile_readout"], face=_face_setup(live, msg["face"]))
+                           rate_lines=msg["rate_lines"], smile_readout=msg["smile_readout"], show_learnt=msg["show_learnt"], face=_face_setup(live, msg["face"]))
         finally:
             live.running = False
         status = "finished"
@@ -331,7 +331,7 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
     except (ValueError, OSError):
         rows, ratable = [], False
     with contextlib.suppress(Exception):
-        await ws.send_json({"type": "show_end", "status": status, "ratable": ratable, **end_summary(rows)})
+        await ws.send_json({"type": "show_end", "status": status, "ratable": ratable, **(end_summary(rows) if msg["show_learnt"] else {})})
 
 
 @app.websocket("/ws")

@@ -180,12 +180,15 @@ def parse(frame: dict) -> dict:
         smile_readout = msg.get("smile_readout", False)
         if not isinstance(smile_readout, bool):
             raise ProtocolError("smile_readout must be true or false")
+        show_learnt = msg.get("show_learnt", False)
+        if not isinstance(show_learnt, bool):
+            raise ProtocolError("show_learnt must be true or false")
         delegate = msg.get("face_delegate", "CPU")
         if delegate not in ("CPU", "GPU"):
             raise ProtocolError("face_delegate must be 'CPU' or 'GPU'")
         return {"type": kind, "context": {f: context[f] for f in ("venue", "energy", "age")}, "room": msg["room"],
                 "operator": operator, "audience": audience, "consent": consent, "rate_lines": rate_lines,
-                "smile_readout": smile_readout,
+                "smile_readout": smile_readout, "show_learnt": show_learnt,
                 "face": {"requested": face, "delegate": delegate if face else None}, **({} if writer is None else {"writer": writer}),
                 **({} if prompt is None else {"prompt": prompt}), **({} if pick is None else {"distinct": pick}),
                 **({} if (tonight := parse_tonight(msg.get("tonight"))) is None else {"tonight": tonight})}
