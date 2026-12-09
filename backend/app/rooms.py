@@ -16,10 +16,10 @@ class ReactionConfig:
     is weighing the whole bit, and a short hold to correct a mis-press. The timeout is the only way to skip it."""
     holds: dict = field(default_factory=lambda: {3: 2.5, 2: 1.5, 1: 1.0, 0: 0.3, None: 0.0})
     timeout_s: float = 6.0
-    # A rating-only show (`rate_lines` off) waits this long after each line instead of the press wait plus the hold, so
-    # the pause the face reaction needs is the same in every such show. Live shows: median 1.8 s, mean 2.1 s over 401
-    # lines (press latency + gap); judgment call, not measured beyond that.
-    line_gap_s: float = 2.0
+    # A rating-only show (`rate_lines` off) waits this long after each line: one beat, the same in every such show so
+    # Exp 53 compares like with like. Not the rated mode's 1.8 s median, which is mostly reaching for a key and felt
+    # artificial live; the face needs no gap (a smile outlasts it, and rows keep coming). Judgment call, not measured.
+    line_gap_s: float = 0.7
     bit_label_timeout_s: float = 10.0  # judgment call, not measured
     bit_label_hold_s: float = 1.0  # judgment call, not measured
 
