@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactionKey, Room } from "./reactionKeys";
 import { startRecorder } from "./recorder";
 import { median, readoutText, summarizeBit } from "./smileReadout";
-import { parseEnd, type EndSummary } from "./endCharts";
+import { parseEnd, ratedBits, type EndBit, type EndSummary, type FaceSample, type Span } from "./endCharts";
 import { startFaceCapture, type FaceDelegate, type FaceStats } from "./faceCapture";
 
 const WS_URL = "ws://localhost:8000/ws";
@@ -32,8 +32,9 @@ const SOURCES: LineSource[] = ["generated", "bridge", "bank", "cached"];
 // joke is null for the whole-bit rating asked after a bit's last line (D-136).
 export type ReactionWindow = { bit: number; joke: number | null };
 
-// What the end screen draws (D-145 addendum): null until a show ends.
-export type ShowSummary = EndSummary;
+// What the end screen draws (D-145 addendum). `face` is null unless the smile readout was on: showing the operator their
+// smile is what the readout setting is about, so a show without it must not show one afterwards either.
+export type ShowSummary = EndSummary & { face: { rows: FaceSample[]; spans: Span[]; bits: EndBit[] } | null };
 
 export type ShowSetup = {
   venue: string;
@@ -50,8 +51,8 @@ export type ShowSetup = {
   // After the bit rating is pressed, show how much the operator smiled during the bit (D-145 addendum). Off by default:
   // seeing it may change how they rate. Needs `face`.
   smileReadout?: boolean;
-  // Ask the server to name what the robot learnt in the end message (off by default: modes could teach the operator to
-  // rate by style, see D-145 addendum).
+  // Ask the server to name each bit's mode and what the robot learnt in the end message (off by default: the operator
+  // rates blind, and seeing modes after shows could teach them to rate by style).
   showLearnt?: boolean;
   // The joke writer the operator picked (D-127); left out when the backend offers no choice.
   writer?: string;
@@ -84,6 +85,8 @@ export function useShow() {
   // Shown only once the bit rating window has closed, so it can't anchor or correct the rating.
   const [smileLine, setSmileLine] = useState("");
   const [summary, setSummary] = useState<ShowSummary | null>(null);
+  // Kept only when the readout is on; numbers already in the browser, nothing new is captured.
+  const faceKept = useRef({ rows: [] as FaceSample[], spans: new Map<number, Span>(), keys: new Map<number, string>() });
   const smile = useRef({ bit: null as number | null, rows: [] as { smile: number; present: boolean }[], means: [] as number[], held: "" });
   // What the browser last asked for and the server has not answered yet, so a refusal can be undone.
   const pendingPauseRef = useRef<"pause" | "resume" | null>(null);
@@ -164,8 +167,9 @@ export function useShow() {
       setPaused(false);
       pendingPauseRef.current = null;
       smile.current = { bit: null, rows: [], means: [], held: "" };
-      setSmileLine("");
+      faceKept.current = { rows: [], spans: new Map(), keys: new Map() };
       setSummary(null);
+      setSmileLine("");
       closeWindow();
       roomRef.current = setup.room;
       setRoom(setup.room);
@@ -202,6 +206,7 @@ export function useShow() {
           onRow: (row) => {
             if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(row));
             if (setup.smileReadout && smile.current.bit !== null) smile.current.rows.push(row);
+            if (setup.smileReadout) faceKept.current.rows.push({ t: row.t, smile: row.smile, present: row.present });
           },
           onStats: setFaceStats,
           onError: (error) => {
@@ -278,6 +283,8 @@ export function useShow() {
             const next = typeof msg.next_text === "string" ? msg.next_text : null;
             const bit: number | null | undefined = typeof msg.bit === "number" || msg.bit === null ? msg.bit : undefined;
             if (typeof bit === "number" && bit !== smile.current.bit) {
+              const now = Date.now() / 1000;
+              if (!faceKept.current.spans.has(bit)) faceKept.current.spans.set(bit, { bit, start: now, end: now });
               smile.current.bit = bit; // the bit's span starts at its first line and ends when its rating window opens
               smile.current.rows = [];
               smile.current.held = "";
@@ -289,6 +296,8 @@ export function useShow() {
             if (msg.type === "bit_window") {
               const s = smile.current;
               if (msg.state === "open") {
+                const span = faceKept.current.spans.get(msg.bit);
+                if (span) span.end = Date.now() / 1000;
                 setSmileLine(""); // the last bit's score stays up through this bit, but never while it is being rated
                 const bit = summarizeBit(s.rows);
                 s.held = readoutText(msg.bit, bit, median(s.means));
@@ -312,6 +321,7 @@ export function useShow() {
           } else if (msg.type === "writer") {
             setWriter(msg.model);
           } else if (msg.type === "sim_reaction") {
+            if (msg.joke === null) faceKept.current.keys.set(msg.bit, msg.key);
             setFlash(msg.key);
             if (flashTimer.current) clearTimeout(flashTimer.current);
             flashTimer.current = setTimeout(() => setFlash(null), FLASH_MS);
@@ -370,7 +380,12 @@ export function useShow() {
             stopFace();
             closeWindow();
             setEndStatus(msg.status === "aborted" ? "aborted" : "finished");
-            setSummary(parseEnd(msg));
+            const kept = faceKept.current;
+            const parsed = parseEnd(msg);
+            setSummary({
+              ...parsed,
+              face: setup.face && setup.smileReadout ? { rows: kept.rows, spans: [...kept.spans.values()], bits: ratedBits(kept.keys, parsed.bits) } : null,
+            });
             setState("done");
             // The socket stays open for the rating row, unless the show died before it had a log: then there is
             // nothing to rate, and the failure notice must stay on screen.
@@ -427,6 +442,7 @@ export function useShow() {
           : { type: "reaction", bit: open.bit, joke: open.joke, key },
       ),
     );
+    if (open.joke === null) faceKept.current.keys.set(open.bit, key); // the last press wins, as on the server
     setPressed(key);
     return true;
   }, []);

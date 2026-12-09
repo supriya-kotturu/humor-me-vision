@@ -1,11 +1,18 @@
 "use client";
 
-import { useMemo, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
-import { axis, dumbbellRows, type ModeLearnt } from "./endCharts";
+import { useMemo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { REACTIONS } from "./reactionKeys";
+import {
+  axis, bandAt, bands, clock, dumbbellRows, nearest, segments, smooth, type Band, type EndBit, type FaceSample, type ModeLearnt,
+  type Point, type Span,
+} from "./endCharts";
+import type { ShowSummary as Summary } from "./useShow";
 import styles from "./ShowSummary.module.css";
 
 const W = 720;
 const f2 = (x: number) => x.toFixed(2);
+const ratingText = (b: { level: number | null; key: string | null }) =>
+  b.level === null ? "no rating" : `${REACTIONS.find((r) => r.key === b.key)?.name ?? "rated"} (${b.level})`;
 
 type Tip = { x: number; y: number; head: string; rows: [string, string][] };
 
@@ -27,6 +34,93 @@ function Frame({ tip, children }: { tip: Tip | null; children: ReactNode }) {
   );
 }
 
+const CHAR = 6.6; // the page's mono face at 11px, for deciding whether a band's label fits
+
+function SmileChart({ rows, spans, bits }: { rows: FaceSample[]; spans: Span[]; bits: EndBit[] }) {
+  const t0 = spans.length ? Math.min(...spans.map((s) => s.start)) : 0;
+  const { pts, bs } = useMemo(() => ({ pts: smooth(rows, t0), bs: bands(spans, bits, rows, t0) }), [rows, spans, bits, t0]);
+  const [at, setAt] = useState<number | null>(null);
+  const L = 44, R = 16, T = 62, B = 30, H = 150;
+  const xmax = Math.max(1, ...bs.map((b) => b.x1));
+  const inside = pts.filter((p) => p.x >= 0 && p.x <= xmax);
+  const y = axis(0, Math.max(0.1, ...inside.map((p) => p.smile)), 4);
+  const X = (v: number) => L + (v / xmax) * (W - L - R);
+  const Y = (v: number) => T + H - ((v - y.lo) / (y.hi - y.lo)) * H;
+  const xt = axis(0, xmax, 6).ticks.filter((v) => v <= xmax);
+
+  if (inside.length === 0 || bs.length === 0) return <p className={styles.empty}>No face was seen during the bits, so there is no smile chart.</p>;
+
+  const point: Point | null = at === null ? null : inside[at] ?? null;
+  const band = point ? bandAt(bs, point.x) : null;
+  const move = (e: PointerEvent<SVGRectElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    setAt(nearest(inside, ((e.clientX - box.left) / box.width) * xmax));
+  };
+  const key = (e: KeyboardEvent) => {
+    const step = e.key === "ArrowRight" ? 5 : e.key === "ArrowLeft" ? -5 : 0;
+    if (!step) return;
+    e.preventDefault();
+    setAt((i) => Math.min(inside.length - 1, Math.max(0, (i ?? 0) + step)));
+  };
+  // Each line is kept only if it fits its band; the tooltip and the table carry what a narrow band drops.
+  const fits = (b: Band, text: string) => X(b.x1) - X(b.x0) >= text.length * CHAR + 10;
+
+  return (
+    <Frame
+      tip={point && { x: (X(point.x) / W) * 100, y: (Y(point.smile) / (T + H + B)) * 100, head: f2(point.smile),
+        rows: [["at", clock(point.x)], ["in", band ? `bit ${band.bit + 1}${band.mode ? ` (${band.mode})` : ""}` : "between bits"]] }}
+    >
+      <svg viewBox={`0 0 ${W} ${T + H + B}`} className={styles.svg} role="group" aria-label="Smile over the show, with one band per bit. Table below."
+        tabIndex={0} onKeyDown={key} onBlur={() => setAt(null)}>
+        {y.ticks.map((v) => (
+          <g key={v}>
+            <line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} className={v === y.lo ? styles.axis : styles.grid} />
+            <text x={L - 6} y={Y(v) + 4} textAnchor="end" className={styles.tick}>{f2(v)}</text>
+          </g>
+        ))}
+        {bs.map((b) => {
+          const head = `Bit ${b.bit + 1}`;
+          const lines = [b.mode ?? "", b.level === null ? "unrated" : `rated ${b.level}`].filter((l) => l && fits(b, l));
+          return (
+            <g key={b.bit}>
+              <rect x={X(b.x0) + 1} width={Math.max(0, X(b.x1) - X(b.x0) - 2)} y={T} height={H} className={styles.band} />
+              <text x={X(b.x0) + 6} y={T - 40} className={styles.bandHead}>{fits(b, head) ? head : String(b.bit + 1)}</text>
+              {lines.map((l, i) => <text key={l} x={X(b.x0) + 6} y={T - 26 + i * 13} className={styles.bandText}>{l}</text>)}
+            </g>
+          );
+        })}
+        {xt.map((v) => <text key={v} x={X(v)} y={T + H + 18} textAnchor="middle" className={styles.tick}>{clock(v)}</text>)}
+        {segments(inside).map((seg, i) => (
+          <polyline key={i} points={seg.map((p) => `${X(p.x)},${Y(p.smile)}`).join(" ")} className={styles.line} />
+        ))}
+        {point && (
+          <g>
+            <line x1={X(point.x)} x2={X(point.x)} y1={T} y2={T + H} className={styles.cross} />
+            <circle cx={X(point.x)} cy={Y(point.smile)} r={4} className={styles.dot} />
+          </g>
+        )}
+        <rect x={L} y={T} width={W - L - R} height={H} fill="transparent" onPointerMove={move} onPointerLeave={() => setAt(null)} />
+      </svg>
+      <details className={styles.table}>
+        <summary>Table view</summary>
+        <table>
+          <thead>
+            <tr><th>Bit</th><th>Mode</th><th>Your rating</th><th>Avg smile</th><th>Peak</th><th>Face seen</th></tr>
+          </thead>
+          <tbody>
+            {bs.map((b) => (
+              <tr key={b.bit}>
+                <td>{b.bit + 1}</td><td>{b.mode ?? "-"}</td><td>{ratingText(b)}</td>
+                <td>{b.mean === null ? "no face" : f2(b.mean)}</td><td>{b.peak === null ? "" : f2(b.peak)}</td><td>{b.seconds.toFixed(1)} s</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </Frame>
+  );
+}
+
 const ROW = 34;
 
 function LearntChart({ modes }: { modes: ModeLearnt[] }) {
@@ -38,7 +132,7 @@ function LearntChart({ modes }: { modes: ModeLearnt[] }) {
   const X = (v: number) => L + ((v - x.lo) / (x.hi - x.lo)) * (W - L - R);
   const H = T + rows.length * ROW + B;
   const r = hot ? rows[hot.i] : null;
-  const show = (i: number, e: PointerEvent<SVGGElement> | FocusEvent<SVGGElement>) => {
+  const show = (i: number, e: PointerEvent | { currentTarget: Element }) => {
     const box = e.currentTarget.closest("svg")!.getBoundingClientRect();
     const at = "clientX" in e ? { x: ((e.clientX - box.left) / box.width) * 100, y: ((e.clientY - box.top) / box.height) * 100 } : { x: 50, y: 50 };
     setHot({ i, ...at });
@@ -63,6 +157,7 @@ function LearntChart({ modes }: { modes: ModeLearnt[] }) {
         ))}
         {rows.map((m, i) => {
           const cy = T + i * ROW + ROW / 2;
+          const moved = m.bits > 0;
           return (
             <g key={m.mode} tabIndex={0} aria-label={`${m.mode}: ${f2(m.before)} before, ${f2(m.after)} after, ${m.bits} bits tried`}
               onPointerMove={(e) => show(i, e)} onPointerLeave={() => setHot(null)} onFocus={(e) => show(i, e)} onBlur={() => setHot(null)}>
@@ -72,9 +167,7 @@ function LearntChart({ modes }: { modes: ModeLearnt[] }) {
               <circle cx={X(m.before)} cy={cy} r={5} className={styles.before} />
               <circle cx={X(m.after)} cy={cy} r={5} className={styles.after} />
               <text x={W - R + 20} y={cy + 4} className={styles.value}>
-                {m.bits > 0
-                  ? `${f2(m.before)} → ${f2(m.after)} (${m.delta >= 0 ? "+" : "−"}${f2(Math.abs(m.delta))}) · ${m.bits} ${m.bits === 1 ? "bit" : "bits"}`
-                  : `${f2(m.after)} · not tried`}
+                {moved ? `${f2(m.before)} → ${f2(m.after)} (${m.delta >= 0 ? "+" : "−"}${f2(Math.abs(m.delta))}) · ${m.bits} ${m.bits === 1 ? "bit" : "bits"}` : `${f2(m.after)} · not tried`}
               </text>
             </g>
           );
@@ -84,18 +177,31 @@ function LearntChart({ modes }: { modes: ModeLearnt[] }) {
   );
 }
 
-export default function ShowSummary({ learnt }: { learnt: ModeLearnt[] }) {
+export default function ShowSummary({ summary }: { summary: Summary }) {
+  const { learnt, face } = summary;
+  if (!learnt && !face) return null;
   return (
     <div className={styles.root}>
-      <section aria-labelledby="learnt-h">
-        <h2 id="learnt-h">What the robot learnt</h2>
-        <p className={styles.note}>
-          What it expects each mode to score in this room, from 0 to 1, before the show and after it. Only the bits you rated move it, and
-          only their own mode. The first rated bit in a mode moves it a lot, because the robot starts with a weak guess: one or two bits
-          mostly decide tonight&apos;s &quot;after&quot;.
-        </p>
-        <LearntChart modes={learnt} />
-      </section>
+      {face && (
+        <section aria-labelledby="smile-h">
+          <h2 id="smile-h">How you smiled</h2>
+          <p className={styles.note}>
+            Your smile (0 to 1, averaged over one second) through the show. Each band is one bit, with the rating you gave it (and its mode, if you asked to see what the robot learnt).
+          </p>
+          <SmileChart rows={face.rows} spans={face.spans} bits={face.bits} />
+        </section>
+      )}
+      {learnt && (
+        <section aria-labelledby="learnt-h">
+          <h2 id="learnt-h">What the robot learnt</h2>
+          <p className={styles.note}>
+            What it expects each mode to score in this room, from 0 to 1, before the show and after it. Only the bits you rated move it, and
+            only their own mode. The first rated bit in a mode moves it a lot, because the robot starts with a weak guess: one or two bits
+            mostly decide tonight&apos;s &quot;after&quot;.
+          </p>
+          <LearntChart modes={learnt} />
+        </section>
+      )}
     </div>
   );
 }

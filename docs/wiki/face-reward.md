@@ -38,6 +38,14 @@ It is a raw number, not a rating: there is no per-show baseline and no learned m
 once the bit's rating window has closed and stays up through the next bit, so it can never steer the rating it sits
 next to.
 
+## The end-of-show smile chart
+
+With the same tickbox on, the page ends with "How you smiled": your smile through the show (the `face` rows, averaged over one
+second) with one band per bit, labelled with its number and the key you gave it. It appears after you rate the whole show, and only
+when the readout was on, so a show without the readout never shows you your smile. A second tickbox, "Show what the robot learnt",
+adds a chart of what the director expected for each mode before and after the show and names each bit's mode in the bands. It does
+not use the face and is off by default, because seeing styles next to ratings could teach you to rate by style.
+
 ## Why only the browser
 
 Invariant 2 says no image leaves the browser. Frames are read and dropped there; the server gets about 10 rows of numbers a
