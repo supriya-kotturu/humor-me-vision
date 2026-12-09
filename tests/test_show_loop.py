@@ -113,7 +113,11 @@ def test_a_whole_simulated_show_logs_40_reactions(server):
         ws.send_json(start("sim"))
         seen = pump(ws)
     rows = only_log(server)
-    assert seen[-1] == {"type": "show_end", "status": "finished", "ratable": True}
+    end = seen[-1]
+    assert {k: end[k] for k in ("type", "status", "ratable")} == {"type": "show_end", "status": "finished", "ratable": True}
+    # D-145 addendum: what the end screen draws is the logged `learnt`, plus each bit's mode and rating
+    assert end["learnt"] == rows[-1]["learnt"] and [b["bit"] for b in end["bits"]] == list(range(8))
+    assert {b["mode"] for b in end["bits"]} <= set(AudienceEnv().modes) and all(b["level"] is not None for b in end["bits"])
     assert len(reactions(rows)) == 40 and {r["source"] for r in reactions(rows)} == {"sim"}
     assert rows[0]["room"] == "sim" and rows[0]["generator_id"] == "bank-v1" and rows[0]["operator"] == "t"
     assert isinstance(rows[0]["policy"]["seed"], int) and rows[0]["git_sha"]
@@ -248,9 +252,9 @@ def test_a_corrupt_session_log_fails_the_start_visibly(server):
     assert len(list(server.glob("*.jsonl"))) == 1  # no new show started
 
 
-def test_the_mode_never_reaches_the_client(server):
+def test_the_mode_never_reaches_the_client_during_the_show(server):
     fields = {"line": {"type", "text", "source", "next_text", "bit"}, "reaction_window": {"type", "state", "bit", "joke"}, "bit_window": {"type", "state", "bit"},
-              "sim_reaction": {"type", "bit", "joke", "key"}, "show_end": {"type", "status", "ratable"},
+              "sim_reaction": {"type", "bit", "joke", "key"}, "show_end": {"type", "status", "ratable", "learnt", "bits"},
               "writer": {"type", "model"}}
     with TestClient(main.app).websocket_connect("/ws") as ws:
         ws.send_json(start("sim"))
@@ -258,6 +262,8 @@ def test_the_mode_never_reaches_the_client(server):
     assert {m["type"] for m in seen} == set(fields)
     for m in seen:
         assert set(m) == fields[m["type"]]
+        if m["type"] == "show_end":
+            continue  # the modes are told once the show is over, for the end screen (D-145 addendum), never during it
         rest = json.dumps({k: v for k, v in m.items() if k != "text"})
         assert not [mode for mode in AudienceEnv().modes if mode in rest]
 

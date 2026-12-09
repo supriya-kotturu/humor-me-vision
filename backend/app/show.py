@@ -167,6 +167,11 @@ def _pick_thread(batches, passing, selector, played: list[list[str]] | None = No
     return tied[k], tied
 
 
+def _expected(inner, obs: dict, modes) -> dict[str, float]:
+    """The director's mean prediction per mode, without the exploration bonus: what it expects, not what it would try."""
+    return {m: float(x) for m, x in zip(modes, inner.scores(obs)[:, 0])}
+
+
 def _marginal(i: int, passing: list[int], tied: list[int]) -> float:
     """The probability that candidate `i` of a joke is the line picked: the sum over the tied threads t of
     P(thread t) times P(line | t), which is 1 when i is t's own passing candidate, 1 over the passing candidates when
@@ -610,6 +615,16 @@ async def run_show(director, room: str, context: dict, *, generator: Generator, 
                                                **({} if cache_info.heard_dropped is None else {"heard_dropped": cache_info.heard_dropped})}
         log.write("cache", bits=cache_report, **extra, **({"bridge_seed": bridge_seed} if bridge_lines else {}))
     opened: asyncio.Task | None = None
+    tonight_obs = {"t": 0, "n_bits": n_bits, "context": Context(**context), "last_mode": None, "last_reward": None}
+    before = _expected(inner, tonight_obs, modes)
+    tried = dict.fromkeys(modes, 0)
+    learned = dict.fromkeys(modes, 0)
+
+    def learnt() -> dict:
+        after = _expected(inner, tonight_obs, modes)
+        return {"ref": {**tonight_obs, "context": context},
+                "modes": [{"mode": m, "before": before[m], "after": after[m], "bits": tried[m], "learned": learned[m]}
+                          for m in modes]}
     try:
         last_action = last_reward = None
         guess: _Guess | None = None
@@ -721,13 +736,15 @@ async def run_show(director, room: str, context: dict, *, generator: Generator, 
             reward = reward_v2(level)
             log.write("bit_end", bit=bit, n_labels=sum(lv is not None for lv in levels), reward_version=VERSION,
                       reward=reward, reward_from="bit_label")
+            tried[modes[action]] += any(p.played for p in plans)
             if reward is not None:
                 director.update(obs, action, reward)
+                learned[modes[action]] += 1
             last_action, last_reward = action, reward
     except BaseException:  # includes cancellation: a closed tab must still leave a readable log
-        log.write("show_end", status="aborted")
+        log.write("show_end", status="aborted", learnt=learnt())
         raise
     finally:
         for task in list(tasks):
             task.cancel()  # a render nobody will play, or a bit nobody will hear
-    log.write("show_end", status="finished")
+    log.write("show_end", status="finished", learnt=learnt())
