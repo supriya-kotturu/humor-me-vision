@@ -33,7 +33,7 @@ const STATUS: Record<ShowState, string> = {
 export default function Home() {
   const {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
-    paused, togglePause, writer, faceOn, faceStats, faceError,
+    paused, togglePause, writer, faceOn, faceStats, faceError, smileLine,
   } = useShow();
   const [setup, setSetup] = useState<ShowSetup>({
     venue: "bar",
@@ -231,6 +231,11 @@ export default function Home() {
                     : "Now! How did the room react? Press one key."
                   : "Listen. Wait for the joke to finish."}
           </p>
+          {setup.smileReadout && faceOn && smileLine && (
+            <p className={styles.camera} role="status">
+              {smileLine}
+            </p>
+          )}
           <div className={styles.buttons}>
             {REACTIONS.map(({ key, hint, name, meaning }) => {
               const lit = room === "live" ? pressed === key : flash === key;
@@ -349,6 +354,15 @@ export default function Home() {
             <label className={styles.consent}>
               <input type="checkbox" checked={setup.rateLines !== false} onChange={(e) => set({ rateLines: e.target.checked })} />
               Rate every line (off: rate only whole bits, for face-reward shows).
+            </label>
+            <label className={styles.consent}>
+              <input
+                type="checkbox"
+                disabled={!setup.face}
+                checked={!!setup.face && !!setup.smileReadout}
+                onChange={(e) => set({ smileReadout: e.target.checked })}
+              />
+              Show my smile after I rate (testing; may change how you rate).
             </label>
           </section>
 

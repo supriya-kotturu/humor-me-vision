@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactionKey, Room } from "./reactionKeys";
 import { startRecorder } from "./recorder";
+import { median, readoutText, summarizeBit } from "./smileReadout";
 import { startFaceCapture, type FaceDelegate, type FaceStats } from "./faceCapture";
 
 const WS_URL = "ws://localhost:8000/ws";
@@ -42,6 +43,9 @@ export type ShowSetup = {
   faceDelegate?: FaceDelegate;
   // Ask for a key after every line (default). Off: only the whole-bit rating, so the face is a natural reaction (D-145).
   rateLines?: boolean;
+  // After the bit rating is pressed, show how much the operator smiled during the bit (D-145 addendum). Off by default:
+  // seeing it may change how they rate. Needs `face`.
+  smileReadout?: boolean;
   // The joke writer the operator picked (D-127); left out when the backend offers no choice.
   writer?: string;
   // The writer version and the distinct pick (D-129); left out when the backend offers no choice.
@@ -70,6 +74,9 @@ export function useShow() {
   const [faceStats, setFaceStats] = useState<FaceStats | null>(null);
   // Its own state, not the shared notice, which every line clears: the operator must see it for the whole show.
   const [faceError, setFaceError] = useState("");
+  // Shown only after the bit rating is in, so it can't anchor it.
+  const [smileLine, setSmileLine] = useState("");
+  const smile = useRef({ bit: null as number | null, rows: [] as { smile: number; present: boolean }[], means: [] as number[], held: "" });
   // What the browser last asked for and the server has not answered yet, so a refusal can be undone.
   const pendingPauseRef = useRef<"pause" | "resume" | null>(null);
   const pausedRef = useRef(false);
@@ -148,6 +155,8 @@ export function useShow() {
       setFlash(null);
       setPaused(false);
       pendingPauseRef.current = null;
+      smile.current = { bit: null, rows: [], means: [], held: "" };
+      setSmileLine("");
       closeWindow();
       roomRef.current = setup.room;
       setRoom(setup.room);
@@ -183,6 +192,7 @@ export function useShow() {
         startFaceCapture(setup.faceDelegate ?? "CPU", {
           onRow: (row) => {
             if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(row));
+            if (setup.smileReadout && smile.current.bit !== null) smile.current.rows.push(row);
           },
           onStats: setFaceStats,
           onError: (error) => {
@@ -218,6 +228,7 @@ export function useShow() {
             consent: setup.consent,
             rate_lines: setup.rateLines ?? true,
             face: !!setup.face,
+            smile_readout: !!setup.face && !!setup.smileReadout,
             face_delegate: setup.faceDelegate ?? "CPU",
             ...(setup.writer ? { writer: setup.writer } : {}),
             ...(setup.prompt ? { prompt: setup.prompt } : {}),
@@ -256,10 +267,29 @@ export function useShow() {
             const source: LineSource = msg.source === undefined ? "generated" : SOURCES.includes(msg.source) ? msg.source : "bank";
             const next = typeof msg.next_text === "string" ? msg.next_text : null;
             const bit: number | null | undefined = typeof msg.bit === "number" || msg.bit === null ? msg.bit : undefined;
+            if (typeof bit === "number" && bit !== smile.current.bit) {
+              smile.current.bit = bit; // the bit's span starts at its first line and ends when its rating window opens
+              smile.current.rows = [];
+              smile.current.held = "";
+              setSmileLine("");
+            }
             setLyrics((old) => ({ prev: old.current, current: msg.text, next, source, bit, lastBit: bit ?? old.lastBit }));
             setNotice("");
             setState("speaking");
           } else if (msg.type === "reaction_window" || msg.type === "bit_window") {
+            if (msg.type === "bit_window") {
+              const s = smile.current;
+              if (msg.state === "open") {
+                const bit = summarizeBit(s.rows);
+                s.held = readoutText(bit, median(s.means));
+                if (bit) s.means.push(bit.mean);
+                s.bit = null; // rows between this window and the next bit's first line belong to no bit
+                s.rows = [];
+              } else if (s.held) {
+                setSmileLine(s.held); // closed with no press
+                s.held = "";
+              }
+            }
             if (msg.state === "open") {
               windowRef.current = { bit: msg.bit, joke: msg.type === "bit_window" ? null : msg.joke };
               setReactionWindow(windowRef.current);
@@ -385,6 +415,10 @@ export function useShow() {
       ),
     );
     setPressed(key);
+    if (open.joke === null && smile.current.held) {
+      setSmileLine(smile.current.held);
+      smile.current.held = "";
+    }
     return true;
   }, []);
 
@@ -401,6 +435,6 @@ export function useShow() {
 
   return {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
-    paused, togglePause, writer, faceOn, faceStats, faceError,
+    paused, togglePause, writer, faceOn, faceStats, faceError, smileLine,
   };
 }

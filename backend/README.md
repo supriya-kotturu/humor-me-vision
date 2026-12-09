@@ -37,7 +37,7 @@ cd backend
 
 | Client sends | Fields | Meaning |
 |---|---|---|
-| `start` | `context` (`venue`, `energy`, `age`), `room` (`sim`\|`live`), `operator`, `consent` (bool, default false), `rate_lines` (bool, default true; false = no per-line keys, only the whole-bit rating, D-145), `face` (bool) and `face_delegate` (`CPU`\|`GPU`), logged in `show_start` | Start a show. One at a time. `consent: true` means the operator confirmed the room agreed to be recorded |
+| `start` | `context` (`venue`, `energy`, `age`), `room` (`sim`\|`live`), `operator`, `consent` (bool, default false), `rate_lines` (bool, default true; false = no per-line keys, only the whole-bit rating, D-145), `smile_readout` (bool, default false; the browser shows the operator's smile after each bit rating, only logged here), `face` (bool) and `face_delegate` (`CPU`\|`GPU`), logged in `show_start` | Start a show. One at a time. `consent: true` means the operator confirmed the room agreed to be recorded |
 | binary frame | 16-bit mono 16 kHz PCM, under 64 KiB | Room audio, only after `record`. Refused with an `error` when no recording was ever agreed; dropped silently once it ended |
 | `audio_start` | `wall_ms` (epoch ms) | Sent before the first audio frame: when the first sample was captured. Sets `start_at`; the arrival-time estimate is the fallback |
 | `audio_health` | `produced_s`, `elapsed_s`, `gap_ms`, `wall_s`, `rate` (numbers) | Every ~5 s of recording: audio the microphone delivered against capture time, silence filled for gaps, wall time, device rate. Warns below 99% of either; diagnostics only, not in the session log |

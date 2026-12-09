@@ -563,7 +563,7 @@ async def run_show(director, room: str, context: dict, *, generator: Generator, 
                    cached: dict[str, list[CachedBit]] | None = None, pauses: Pauses | None = None,
                    cache_info=None, bridge_seed: int | None = None, predict: bool = PREDICT_NEXT_BIT,
                    pick_rule: str | None = None, audience: str = "self", rate_lines: bool = True,
-                   face: dict | None = None) -> None:
+                   face: dict | None = None, smile_readout: bool = False) -> None:
     """One show. `director` is an EpsilonSoft over LinUCB, already warm: the caller replays the career into it
     (app.director.load_director) so this loop never decides which rooms count."""
     modes = AudienceEnv().modes
@@ -601,7 +601,7 @@ async def run_show(director, room: str, context: dict, *, generator: Generator, 
                       "seed": explore_seed},
               generator_id=generator.generator_id, selector_id=selector.selector_id, git_sha=git_sha,
               pick_rule=pick_rule, operator=operator, audience=audience, rate_lines=rate_lines,
-              **({} if face is None else {"face": face}), audio=audio or {"consent": False, "path": None})
+              smile_readout=smile_readout, **({} if face is None else {"face": face}), audio=audio or {"consent": False, "path": None})
     if (summary := getattr(generator, "tonight_summary", None)) and (tonight := summary()):
         log.write("tonight", **tonight)  # D-119: what the operator approved, and where it came from
     if bridge_lines or cache_report:  # invariant 6: what the show could play, what the rule dropped, the filler order

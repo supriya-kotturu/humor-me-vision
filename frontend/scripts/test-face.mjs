@@ -27,4 +27,18 @@ assert.deepEqual(summarizeWindow([f(0.5, 0.5, 0.5), none, none], 0, 100), {
 // out-of-range scores are clamped
 const wild = summarizeWindow([f(1.5, -0.2, 2)], 0, 100);
 assert.deepEqual([wild.smile, wild.squint, wild.jaw], [1, 0, 1]);
+const { summarizeBit, median, readoutText } = await import("../src/app/smileReadout.ts");
+const r = (smile, present = true) => ({ smile, present });
+assert.equal(summarizeBit([]), null);
+assert.equal(summarizeBit([r(0.9, false)]), null);
+const bit = summarizeBit([r(0.1), r(0.5), r(0.9, false), r(0.3)]); // the absent row is ignored
+near(bit.mean, 0.3);
+near(bit.peak, 0.5);
+assert.equal(bit.n, 3);
+assert.equal(median([]), null);
+near(median([0.3, 0.1, 0.2]), 0.2);
+near(median([0.1, 0.3, 0.2, 0.4]), 0.25);
+assert.equal(readoutText(null, 0.1), "no face seen this bit");
+assert.equal(readoutText(bit, null), "smile 0.30 avg · 0.50 peak");
+assert.equal(readoutText(bit, 0.04), "smile 0.30 avg · 0.50 peak · show so far 0.04");
 console.log("face window ok");

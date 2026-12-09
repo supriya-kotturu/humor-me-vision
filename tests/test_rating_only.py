@@ -159,3 +159,20 @@ def test_a_failure_before_the_log_exists_goes_into_show_start_once(tmp_path):
     face = main._face_setup(live, {"requested": True, "delegate": "GPU"})
     assert face == {"requested": True, "delegate": "GPU", "failed": "Permission denied"}
     assert main._face_setup(live, {"requested": True, "delegate": "GPU"}) == {"requested": True, "delegate": "GPU"}
+
+
+def test_smile_readout_is_a_bool_off_by_default_and_logged_in_show_start(tmp_path):
+    assert start_msg()["smile_readout"] is False
+    assert start_msg(face=True, smile_readout=True)["smile_readout"] is True
+    for bad in ("yes", 1, None):
+        with pytest.raises(ProtocolError):
+            start_msg(smile_readout=bad)
+    assert go(tmp_path / "a", NoLineWindow([3], [3]), n_bits=1, rate_lines=False)[0]["smile_readout"] is False
+    rows = go(tmp_path / "b", NoLineWindow([3], [3]), n_bits=1, rate_lines=False, smile_readout=True)
+    assert rows[0]["smile_readout"] is True
+    legacy = {k: v for k, v in rows[0].items() if k not in ("smile_readout", "schema", "session", "at", "event")}
+    log = SessionLog(tmp_path / "c")
+    log.write("show_start", **legacy)  # a log written before the field existed
+    assert "smile_readout" not in read_session(log.path)[0]
+    with pytest.raises(ValueError):
+        log.write("show_start", **legacy, smile_readout="yes")
