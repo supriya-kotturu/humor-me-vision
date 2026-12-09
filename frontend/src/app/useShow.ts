@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactionKey, Room } from "./reactionKeys";
 import { startRecorder } from "./recorder";
 import { median, readoutText, summarizeBit } from "./smileReadout";
+import { parseEnd, type EndSummary } from "./endCharts";
 import { startFaceCapture, type FaceDelegate, type FaceStats } from "./faceCapture";
 
 const WS_URL = "ws://localhost:8000/ws";
@@ -31,6 +32,9 @@ const SOURCES: LineSource[] = ["generated", "bridge", "bank", "cached"];
 // joke is null for the whole-bit rating asked after a bit's last line (D-136).
 export type ReactionWindow = { bit: number; joke: number | null };
 
+// What the end screen draws (D-145 addendum): null until a show ends.
+export type ShowSummary = EndSummary;
+
 export type ShowSetup = {
   venue: string;
   energy: string;
@@ -46,6 +50,9 @@ export type ShowSetup = {
   // After the bit rating is pressed, show how much the operator smiled during the bit (D-145 addendum). Off by default:
   // seeing it may change how they rate. Needs `face`.
   smileReadout?: boolean;
+  // Ask the server to name what the robot learnt in the end message (off by default: modes could teach the operator to
+  // rate by style, see D-145 addendum).
+  showLearnt?: boolean;
   // The joke writer the operator picked (D-127); left out when the backend offers no choice.
   writer?: string;
   // The writer version and the distinct pick (D-129); left out when the backend offers no choice.
@@ -76,6 +83,7 @@ export function useShow() {
   const [faceError, setFaceError] = useState("");
   // Shown only once the bit rating window has closed, so it can't anchor or correct the rating.
   const [smileLine, setSmileLine] = useState("");
+  const [summary, setSummary] = useState<ShowSummary | null>(null);
   const smile = useRef({ bit: null as number | null, rows: [] as { smile: number; present: boolean }[], means: [] as number[], held: "" });
   // What the browser last asked for and the server has not answered yet, so a refusal can be undone.
   const pendingPauseRef = useRef<"pause" | "resume" | null>(null);
@@ -157,6 +165,7 @@ export function useShow() {
       pendingPauseRef.current = null;
       smile.current = { bit: null, rows: [], means: [], held: "" };
       setSmileLine("");
+      setSummary(null);
       closeWindow();
       roomRef.current = setup.room;
       setRoom(setup.room);
@@ -229,6 +238,7 @@ export function useShow() {
             rate_lines: setup.rateLines ?? true,
             face: !!setup.face,
             smile_readout: !!setup.face && !!setup.smileReadout,
+            show_learnt: !!setup.showLearnt,
             face_delegate: setup.faceDelegate ?? "CPU",
             ...(setup.writer ? { writer: setup.writer } : {}),
             ...(setup.prompt ? { prompt: setup.prompt } : {}),
@@ -360,6 +370,7 @@ export function useShow() {
             stopFace();
             closeWindow();
             setEndStatus(msg.status === "aborted" ? "aborted" : "finished");
+            setSummary(parseEnd(msg));
             setState("done");
             // The socket stays open for the rating row, unless the show died before it had a log: then there is
             // nothing to rate, and the failure notice must stay on screen.
@@ -433,6 +444,6 @@ export function useShow() {
 
   return {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
-    paused, togglePause, writer, faceOn, faceStats, faceError, smileLine,
+    paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary,
   };
 }

@@ -7,6 +7,7 @@ import { REACTIONS, isPauseKey, keyInput, ratingFor, reactionKeyFor, type Room }
 import Waveform from "./Waveform";
 import TonightPanel from "./TonightPanel";
 import Lyrics from "./Lyrics";
+import ShowSummary from "./ShowSummary";
 import RoomStrip from "./RoomStrip";
 import WriterPicker from "./WriterPicker";
 import styles from "./page.module.css";
@@ -34,7 +35,7 @@ const STATUS: Record<ShowState, string> = {
 export default function Home() {
   const {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
-    paused, togglePause, writer, faceOn, faceStats, faceError, smileLine,
+    paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary,
   } = useShow();
   const [setup, setSetup] = useState<ShowSetup>({
     venue: "bar",
@@ -224,6 +225,9 @@ export default function Home() {
         </p>
       )}
 
+      {/* After the show rating, so the chart can't colour it. */}
+      {state === "done" && !ratingUp && summary?.learnt && <ShowSummary learnt={summary.learnt} />}
+
       {busy ? (
         <section className={styles.panel} aria-label="Reactions">
           <p className={canReact ? styles.windowOpen : styles.windowIdle} role="status">
@@ -370,6 +374,10 @@ export default function Home() {
                 onChange={(e) => set({ smileReadout: e.target.checked })}
               />
               Show my smile after I rate (testing; may change how you rate).
+            </label>
+            <label className={styles.consent}>
+              <input type="checkbox" checked={!!setup.showLearnt} onChange={(e) => set({ showLearnt: e.target.checked })} />
+              Show what the robot learnt after the show (shows which style each bit was).
             </label>
           </section>
 
