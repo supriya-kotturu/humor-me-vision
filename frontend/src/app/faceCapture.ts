@@ -11,6 +11,7 @@ const FRAME_MS = 1000 / 15; // enough to average a 100 ms window; more only cost
 const WINDOW_MS = 100;
 const HOLD_MS = 100; // a window is summarised this long after it closes, so frames still in the worker land in it
 const STATS_MS = 1000;
+const STALL_MS = 3000; // well past the ~1 s first GPU frame, so a slow start isn't called a hang
 
 export type FaceSinks = {
   onRow: (row: FaceRow) => void;
@@ -55,6 +56,10 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
     throw error;
   }
 
+  // A crash while the camera opens would otherwise be lost: the init promise has already settled.
+  let early: unknown = null;
+  onFail = (error) => (early ??= error);
+
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
@@ -84,6 +89,7 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
   let seen = 0;
   let dropped = 0;
   let inFlight = false; // one frame at a time: a queue would only add lag behind a slow model
+  let sentAt = 0;
   let lastTime = -1;
   let windowStart = Date.now();
   let statsAt = windowStart;
@@ -101,7 +107,6 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
     stop(); // a failure repeats every frame; stop once and say so rather than go silent
     sinks.onError(error);
   };
-  onFail = fail;
   worker.onmessage = ({ data }: MessageEvent<WorkerOut>) => {
     if (stopped) return;
     if (data.type === "error") return fail(new Error(data.message));
@@ -115,12 +120,15 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
   const grab = setInterval(async () => {
     if (video.readyState < 2 || video.currentTime === lastTime) return;
     if (inFlight) {
+      // A hung worker would otherwise drop every grab and the rows would just stop, with "camera on" still up.
+      if (performance.now() - sentAt > STALL_MS) fail(new Error("the face worker stopped answering"));
       dropped++;
       return;
     }
     lastTime = video.currentTime;
     inFlight = true;
     const began = performance.now();
+    sentAt = began;
     const capturedAt = Date.now();
     try {
       const bitmap = await createImageBitmap(video);
@@ -151,6 +159,9 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
       statsAt = now;
     }
   }, WINDOW_MS);
+
+  onFail = fail;
+  if (early) fail(early);
 
   return stop;
 }
