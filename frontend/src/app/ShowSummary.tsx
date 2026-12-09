@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { REACTIONS } from "./reactionKeys";
 import {
   axis, bandAt, bands, clock, dumbbellRows, nearest, segments, smooth, type Band, type EndBit, type FaceSample, type ModeLearnt,
@@ -13,6 +13,8 @@ const W = 720;
 const f2 = (x: number) => x.toFixed(2);
 const ratingText = (b: { level: number | null; key: string | null }) =>
   b.level === null ? "no rating" : `${REACTIONS.find((r) => r.key === b.key)?.name ?? "rated"} (${b.level})`;
+// With a long history one show moves a mode by thousandths; two decimals would print +0.00 and hide that it moved.
+const fDelta = (d: number) => `${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(Math.abs(d) < 0.01 ? 3 : 2)}`;
 
 type Tip = { x: number; y: number; head: string; rows: [string, string][] };
 
@@ -37,6 +39,7 @@ function Frame({ tip, children }: { tip: Tip | null; children: ReactNode }) {
 const CHAR = 6.6; // the page's mono face at 11px, for deciding whether a band's label fits
 
 function SmileChart({ rows, spans, bits }: { rows: FaceSample[]; spans: Span[]; bits: EndBit[] }) {
+  const fillId = useId();
   const t0 = spans.length ? Math.min(...spans.map((s) => s.start)) : 0;
   const { pts, bs } = useMemo(() => ({ pts: smooth(rows, t0), bs: bands(spans, bits, rows, t0) }), [rows, spans, bits, t0]);
   const [at, setAt] = useState<number | null>(null);
@@ -62,7 +65,7 @@ function SmileChart({ rows, spans, bits }: { rows: FaceSample[]; spans: Span[]; 
     e.preventDefault();
     setAt((i) => Math.min(inside.length - 1, Math.max(0, (i ?? 0) + step)));
   };
-  // Each line is kept only if it fits its band; the tooltip and the table carry what a narrow band drops.
+  // Each line is kept only if it (or its short form) fits its band; the tooltip and the table carry the full text.
   const fits = (b: Band, text: string) => X(b.x1) - X(b.x0) >= text.length * CHAR + 10;
 
   return (
@@ -72,6 +75,14 @@ function SmileChart({ rows, spans, bits }: { rows: FaceSample[]; spans: Span[]; 
     >
       <svg viewBox={`0 0 ${W} ${T + H + B}`} className={styles.svg} role="group" aria-label="Smile over the show, with one band per bit. Table below."
         tabIndex={0} onKeyDown={key} onBlur={() => setAt(null)}>
+        {/* The same smile as the line, as a shape that fades to the 0 axis: it ties to the wave's softness and encodes
+            nothing new, so the line stays the exact reading. Fixed to the plot, not each segment, so equal heights match. */}
+        <defs>
+          <linearGradient id={fillId} gradientUnits="userSpaceOnUse" x1={0} x2={0} y1={T} y2={T + H}>
+            <stop offset="0" className={styles.fillTop} />
+            <stop offset="1" className={styles.fillBottom} />
+          </linearGradient>
+        </defs>
         {y.ticks.map((v) => (
           <g key={v}>
             <line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} className={v === y.lo ? styles.axis : styles.grid} />
@@ -80,7 +91,12 @@ function SmileChart({ rows, spans, bits }: { rows: FaceSample[]; spans: Span[]; 
         ))}
         {bs.map((b) => {
           const head = `Bit ${b.bit + 1}`;
-          const lines = [b.mode ?? "", b.level === null ? "unrated" : `rated ${b.level}`].filter((l) => l && fits(b, l));
+          // A short form before dropping a line: a 38 s bit is about 55 px, too narrow for "neurotic" or "rated 0".
+          const pick = (...forms: string[]) => forms.find((l) => l && fits(b, l)) ?? "";
+          const lines = [
+            b.mode ? pick(b.mode, `${b.mode.slice(0, 4)}.`) : "",
+            b.level === null ? pick("unrated", "–") : pick(`rated ${b.level}`, String(b.level)),
+          ].filter(Boolean);
           return (
             <g key={b.bit}>
               <rect x={X(b.x0) + 1} width={Math.max(0, X(b.x1) - X(b.x0) - 2)} y={T} height={H} className={styles.band} />
@@ -91,7 +107,11 @@ function SmileChart({ rows, spans, bits }: { rows: FaceSample[]; spans: Span[]; 
         })}
         {xt.map((v) => <text key={v} x={X(v)} y={T + H + 18} textAnchor="middle" className={styles.tick}>{clock(v)}</text>)}
         {segments(inside).map((seg, i) => (
-          <polyline key={i} points={seg.map((p) => `${X(p.x)},${Y(p.smile)}`).join(" ")} className={styles.line} />
+          <g key={i}>
+            <polygon points={[...seg.map((p) => `${X(p.x)},${Y(p.smile)}`), `${X(seg[seg.length - 1].x)},${Y(y.lo)}`, `${X(seg[0].x)},${Y(y.lo)}`].join(" ")}
+              fill={`url(#${CSS.escape(fillId)})`} />
+            <polyline points={seg.map((p) => `${X(p.x)},${Y(p.smile)}`).join(" ")} className={styles.line} />
+          </g>
         ))}
         {point && (
           <g>
@@ -167,7 +187,7 @@ function LearntChart({ modes }: { modes: ModeLearnt[] }) {
               <circle cx={X(m.before)} cy={cy} r={5} className={styles.before} />
               <circle cx={X(m.after)} cy={cy} r={5} className={styles.after} />
               <text x={W - R + 20} y={cy + 4} className={styles.value}>
-                {moved ? `${f2(m.before)} → ${f2(m.after)} (${m.delta >= 0 ? "+" : "−"}${f2(Math.abs(m.delta))}) · ${m.bits} ${m.bits === 1 ? "bit" : "bits"}` : `${f2(m.after)} · not tried`}
+                {moved ? `${f2(m.before)} → ${f2(m.after)} (${fDelta(m.delta)}) · ${m.bits} ${m.bits === 1 ? "bit" : "bits"}` : `${f2(m.after)} · not tried`}
               </text>
             </g>
           );
@@ -196,8 +216,8 @@ export default function ShowSummary({ summary }: { summary: Summary }) {
           <h2 id="learnt-h">What the robot learnt</h2>
           <p className={styles.note}>
             What it expects each mode to score in this room, from 0 to 1, before the show and after it. Only the bits you rated move it, and
-            only their own mode. The first rated bit in a mode moves it a lot, because the robot starts with a weak guess: one or two bits
-            mostly decide tonight&apos;s &quot;after&quot;.
+            only their own mode. &quot;Before&quot; already holds every earlier live show, so with many past shows one show moves a mode
+            only a little; a mode with few past bits in this room can move a lot.
           </p>
           <LearntChart modes={learnt} />
         </section>
