@@ -21,7 +21,7 @@ from sim.env import AudienceEnv  # noqa: E402
 
 main = importlib.import_module("app.main")
 CTX = {"venue": "bar", "energy": "normal", "age": "mixed"}
-FAST = ReactionConfig(holds={3: 0.003, 2: 0.002, 1: 0.001, 0: 0.001, None: 0.0}, timeout_s=0.5, bit_label_timeout_s=0.05, bit_label_hold_s=0.001)
+FAST = ReactionConfig(holds={3: 0.003, 2: 0.002, 1: 0.001, 0: 0.001, None: 0.0}, timeout_s=0.5, line_gap_s=0.003, bit_label_timeout_s=0.05, bit_label_hold_s=0.001)
 # Written out here, not imported, so a wrong table in app code fails these tests.
 LEVEL_OF = {"W": 3, "K": 2, "Space": 1, "D": 0}
 
@@ -89,6 +89,23 @@ def test_loud_audio_is_clipped_rather_than_wrapped_around():
 
 def test_health_still_works():
     assert TestClient(main.app).get("/health").json() == {"status": "ok"}
+
+
+def test_a_rating_only_show_opens_no_line_window_and_a_face_failure_reaches_the_log(server):
+    with TestClient(main.app).websocket_connect("/ws") as ws:
+        ws.send_json({**start("sim"), "rate_lines": False, "face": True, "face_delegate": "GPU"})
+        ws.send_json({"type": "face_status", "state": "failed", "reason": "Permission denied"})
+        seen = pump(ws)
+    rows = only_log(server)
+    assert not any(m["type"] == "reaction_window" for m in seen) and reactions(rows) == []
+    assert sum(m["type"] == "bit_window" and m["state"] == "open" for m in seen) == 8
+    assert rows[0]["rate_lines"] is False and rows[0]["face"]["requested"] and rows[0]["face"]["delegate"] == "GPU"
+    assert len([r for r in rows if r["event"] == "bit_label"]) == 8
+    assert all(r["reward_from"] == "bit_label" for r in rows if r["event"] == "bit_end")
+    # the failure arrived before or after show_start; either way it is in the log
+    early = rows[0]["face"].get("failed")
+    later = [r["reason"] for r in rows if r["event"] == "face_status"]
+    assert early == "Permission denied" or later == ["Permission denied"]
 
 
 def test_a_whole_simulated_show_logs_40_reactions(server):

@@ -42,6 +42,8 @@ EVENTS = {
     # the same OS clock (both run on this laptop), so `at - t` is the measured lag; negative means a clock fault. Never an image.
     # `squint` is eyeSquint; the first live show (5783b7d24e3a) logged `cheek` (cheekSquint, always ~1e-5), still read.
     "face": ("t", "smile", "jaw", "present"),
+    # Why face capture failed or stopped, sent by the browser (D-145): a short string, never image data.
+    "face_status": ("state", "reason"),
     "show_end": ("status",),
 }
 ENVELOPE = ("schema", "session", "at", "event")
@@ -52,11 +54,14 @@ CHOICES = {
     ("reaction", "source"): ("button", "detector", "sim"),
     ("bit_label", "source"): ("button", "detector", "sim"),
     ("show_end", "status"): ("finished", "aborted"),
+    ("face_status", "state"): ("failed", "stopped"),
 }
 # Optional fields: checked only when present, so a log written before they existed stays valid.
 # show_start.pick_rule (D-129): which rule chose each bit's thread; absent in a log written before it, which is "uniform".
 # show_start.audience (D-136): who rates, "self" (the user judging alone) or "room"; absent before it. bit_end.reward_from
 # (D-136): "bit_label" for the bit rating, "line_mean" for the v1 mean (a log with no bit_label).
+# show_start.rate_lines (D-145): false when the operator rated only whole bits, so the log has no `reaction` rows; absent
+# before it, which is true. show_start.face: {requested, delegate, failed?}; absent in a log that did not say.
 OPTIONAL_CHOICES = {("bridge", "kind"): ("filler", "cached"), ("show_start", "pick_rule"): ("uniform", "distinct-v1"),
                     ("show_start", "audience"): ("self", "room"), ("bit_end", "reward_from"): ("bit_label", "line_mean")}
 # Optional numbers of a `prep` row (null when the voice cannot split the render into queue and synthesis)
@@ -105,7 +110,7 @@ def validate(record: dict) -> None:
     event = record["event"]
     if not isinstance(event, str) or event not in EVENTS:
         raise ValueError(f"unknown event {event!r}")
-    if event in ("prep", "bridge", "cache", "pause", "resume", "prediction", "material", "tonight", "tonight_use", "bit_label", "face") and record["schema"] < 2:
+    if event in ("prep", "bridge", "cache", "pause", "resume", "prediction", "material", "tonight", "tonight_use", "bit_label", "face", "face_status") and record["schema"] < 2:
         raise ValueError(f"a schema 1 log has no {event} event")
     _need_keys(event, record, EVENTS[event])
     for (name, field), allowed in CHOICES.items():
@@ -121,6 +126,15 @@ def validate(record: dict) -> None:
             _need_keys(f"{event}.{field}", record[field], keys)
     if event == "show_start" and record["audio"]["path"] is not None             and not isinstance(record["audio"].get("start_at"), (int, float)):
         raise ValueError("show_start.audio.start_at must be a number when a recording exists")
+    if event == "show_start":
+        if "rate_lines" in record and not isinstance(record["rate_lines"], bool):
+            raise ValueError("show_start.rate_lines must be true or false")
+        if "face" in record:
+            _need_keys("show_start.face", record["face"], ("requested", "delegate"))
+            if not isinstance(record["face"]["requested"], bool) or record["face"]["delegate"] not in (None, "CPU", "GPU"):
+                raise ValueError("show_start.face needs requested true or false and delegate CPU, GPU or null")
+    if event == "face_status" and not (record["reason"] is None or isinstance(record["reason"], str)):
+        raise ValueError("face_status.reason must be a string or null")
     if event == "cache":
         if not isinstance(record["bits"], list):
             raise ValueError("cache.bits must be a list")
