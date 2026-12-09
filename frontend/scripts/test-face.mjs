@@ -33,4 +33,5 @@ const at = (capturedAt) => ({ capturedAt, frame: f(capturedAt) });
 const split = takeWindow([at(99), at(120), at(250), at(100), at(205)], 100, 200);
 assert.deepEqual(split.frames.map((x) => x.smile), [120, 100]);
 assert.deepEqual(split.rest.map((x) => x.capturedAt), [250, 205]);
+assert.equal(split.late, 1);
 console.log("face window ok");

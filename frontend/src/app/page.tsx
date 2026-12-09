@@ -176,7 +176,9 @@ export default function Home() {
           {debug &&
             faceStats &&
             ` · ${faceStats.fps.toFixed(1)} fps · worker ${faceStats.workerMs.toFixed(0)} ms · main ${faceStats.mainMs.toFixed(1)} ms` +
-              (faceStats.dropped > 0 ? ` · ${faceStats.dropped} dropped` : "")}
+              (faceStats.dropped > 0 ? ` · ${faceStats.dropped} dropped` : "") +
+              (faceStats.late > 0 ? ` · ${faceStats.late} late` : "") +
+              (faceStats.cameraGaps > 0 ? ` · ${faceStats.cameraGaps} camera gap` : "")}
         </p>
       )}
       {busy && faceError && (

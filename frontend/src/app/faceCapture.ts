@@ -3,13 +3,17 @@ import type { WorkerIn, WorkerOut } from "./face.worker";
 
 export type FaceDelegate = "CPU" | "GPU";
 // workerMs: model time per frame, off the main thread. mainMs: what each grab costs the main thread. dropped: grab
-// ticks skipped because the worker was still busy.
-export type FaceStats = { fps: number; workerMs: number; mainMs: number; dropped: number };
+// ticks skipped because the worker was still busy. late: answers that came back after their window was sent.
+// cameraGaps: times the camera delivered no new frame for over CAMERA_GAP_MS.
+export type FaceStats = { fps: number; workerMs: number; mainMs: number; dropped: number; late: number; cameraGaps: number };
 
 const ASSETS = "/mediapipe";
 const FRAME_MS = 1000 / 15; // enough to average a 100 ms window; more only costs the CPU Kokoro needs
 const WINDOW_MS = 100;
 const HOLD_MS = 100; // a window is summarised this long after it closes, so frames still in the worker land in it
+// In a live show (2daa99735319) 1.6% of windows were empty while the writer and Kokoro ran, with only 2 drops and no
+// late rows, so the camera, not the worker, stopped delivering frames. Count those gaps rather than guess again.
+const CAMERA_GAP_MS = 200;
 const STATS_MS = 1000;
 const STALL_MS = 3000; // well past the ~1 s first GPU frame, so a slow start isn't called a hang
 
@@ -88,6 +92,10 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
   let mainCosts: number[] = [];
   let seen = 0;
   let dropped = 0;
+  let late = 0;
+  let cameraGaps = 0;
+  let frameAt = performance.now();
+  let inGap = false;
   let inFlight = false; // one frame at a time: a queue would only add lag behind a slow model
   let sentAt = 0;
   let lastTime = -1;
@@ -118,7 +126,15 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
   };
 
   const grab = setInterval(async () => {
-    if (video.readyState < 2 || video.currentTime === lastTime) return;
+    if (video.readyState < 2 || video.currentTime === lastTime) {
+      if (!inGap && performance.now() - frameAt > CAMERA_GAP_MS) {
+        inGap = true;
+        cameraGaps++;
+      }
+      return;
+    }
+    frameAt = performance.now();
+    inGap = false;
     if (inFlight) {
       // A hung worker would otherwise drop every grab and the rows would just stop, with "camera on" still up.
       if (performance.now() - sentAt > STALL_MS) fail(new Error("the face worker stopped answering"));
@@ -144,18 +160,21 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
     const now = Date.now();
     while (now - HOLD_MS >= windowStart + WINDOW_MS) {
       const end = windowStart + WINDOW_MS;
-      const { frames, rest } = takeWindow(buffer, windowStart, end);
+      const { frames, rest, late: tooLate } = takeWindow(buffer, windowStart, end);
       buffer = rest;
+      late += tooLate;
       const row = summarizeWindow(frames, windowStart, end);
       if (row) sinks.onRow(row);
       windowStart = end;
     }
     if (now - statsAt >= STATS_MS) {
-      sinks.onStats({ fps: (seen * 1000) / (now - statsAt), workerMs: median(workerCosts), mainMs: median(mainCosts), dropped });
+      sinks.onStats({ fps: (seen * 1000) / (now - statsAt), workerMs: median(workerCosts), mainMs: median(mainCosts), dropped, late, cameraGaps });
       workerCosts = [];
       mainCosts = [];
       seen = 0;
       dropped = 0;
+      late = 0;
+      cameraGaps = 0;
       statsAt = now;
     }
   }, WINDOW_MS);
