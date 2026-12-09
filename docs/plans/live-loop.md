@@ -101,7 +101,7 @@ JSONL, one file per show in `data/sessions/`. Every row has `schema: 2`, `sessio
 | `pause` | `paused_at`: the show clock (same timebase as `audio_start_at`), written when the browser pauses, even between bits or in the reaction window (v2, D-92) |
 | `resume` | `resumed_at`: the show clock. A pause with no resume means the show ended paused and runs to the end of the show (v2, D-92) |
 | `rating` | `value` (1–5) |
-| `face` | `t` (the browser's frame time, `Date.now()` at the centre of its 100 ms window; same OS clock as `at`, so `at - t` is the arrival lag and a negative value is a clock fault), `smile`, `cheek`, `jaw` (0–1) and `present`: the browser's face features, about 10 a second while a show runs; numbers only, never an image (D-145). Features are 0 when `present` is false. Replay, acceptance and the ledger ignore it (v2, no bump) |
+| `face` | `t` (the browser's frame time, `Date.now()` at the centre of its 100 ms window; same OS clock as `at`, so `at - t` is the arrival lag and a negative value is a clock fault), `smile`, `squint` (eyeSquint; the first live show, `5783b7d24e3a`, logged `cheek` instead and still reads), `jaw` (0–1) and `present`: the browser's face features, about 10 a second while a show runs; numbers only, never an image (D-145). Features are 0 when `present` is false. Replay, acceptance and the ledger ignore it (v2, no bump) |
 | `show_end` | `status` (`finished`\|`aborted`) |
 
 Log raw context, never computed feature vectors. Replay recomputes `last_reward` from the labels.

@@ -31,6 +31,8 @@ npm run dev        # http://localhost:3000
 npm run build      # production build check
 ```
 
+**Face reward (D-145, optional):** `npm run face:model` fetches the face model into `public/mediapipe/` once (sha256 checked; gitignored). The MediaPipe WASM is copied there from `node_modules` on install, dev and build, so nothing loads from a CDN. Ticking "Read my face" opens the camera for that show only; frames stay in the browser and only numeric `face` rows (10 a second) go over the socket. The CPU/GPU delegate is under More options (CPU default; which is faster is unmeasured). Debug view shows the camera's fps and median inference ms. `npm run test:face` checks the window summary.
+
 The backend must be running on `http://localhost:8000` for the websocket (CORS allows
 `http://localhost:3000`).
 

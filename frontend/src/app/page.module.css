@@ -575,3 +575,11 @@
 .modeLabel {
   letter-spacing: 0.02em;
 }
+
+.camera {
+  position: fixed;
+  top: 16px;
+  left: 20px;
+  font-size: 0.8rem;
+  opacity: 0.8;
+}

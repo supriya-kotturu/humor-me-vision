@@ -17,8 +17,8 @@ from app.protocol import FaceBudget, FaceError, ProtocolError, parse  # noqa: E4
 from sim import acceptance, show_ledger  # noqa: E402
 from tests.test_replay import clock, same, show  # noqa: E402,F401
 
-FACE = {"type": "face", "t": 1765200000.25, "smile": 0.4, "cheek": 0.2, "jaw": 0.1, "present": True}
-FIELDS = ("t", "smile", "cheek", "jaw", "present")
+FACE = {"type": "face", "t": 1765200000.25, "smile": 0.4, "squint": 0.2, "jaw": 0.1, "present": True}
+FIELDS = ("t", "smile", "squint", "jaw", "present")
 
 
 def _parse(msg):
@@ -27,8 +27,8 @@ def _parse(msg):
 
 def test_a_valid_face_message_is_accepted_as_floats():
     assert _parse(FACE) == FACE
-    assert _parse({**FACE, "t": 3, "smile": 1, "cheek": 0, "jaw": 0}) == {**FACE, "t": 3.0, "smile": 1.0, "cheek": 0.0, "jaw": 0.0}
-    assert _parse({**FACE, "smile": 0, "cheek": 0, "jaw": 0, "present": False})["present"] is False
+    assert _parse({**FACE, "t": 3, "smile": 1, "squint": 0, "jaw": 0}) == {**FACE, "t": 3.0, "smile": 1.0, "squint": 0.0, "jaw": 0.0}
+    assert _parse({**FACE, "smile": 0, "squint": 0, "jaw": 0, "present": False})["present"] is False
 
 
 @pytest.mark.parametrize("bad", [
@@ -38,17 +38,17 @@ def test_a_valid_face_message_is_accepted_as_floats():
     {**FACE, "smile": "data:image/png;base64,AAAA"},
     {**FACE, "jaw": True},
     {**FACE, "present": 1},
-    {**FACE, "cheek": 1.01},
+    {**FACE, "squint": 1.01},
     {**FACE, "smile": -0.1},
     {**FACE, "t": -1},
-    {**FACE, "smile": 0.0, "cheek": 0.0, "jaw": 0.3, "present": False},
+    {**FACE, "smile": 0.0, "squint": 0.0, "jaw": 0.3, "present": False},
 ])
 def test_a_bad_face_message_is_refused(bad):
     with pytest.raises(ProtocolError):
         _parse(bad)
 
 
-@pytest.mark.parametrize("field", ["t", "smile", "cheek", "jaw"])
+@pytest.mark.parametrize("field", ["t", "smile", "squint", "jaw"])
 @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
 def test_a_non_finite_number_is_refused(field, value):
     with pytest.raises(ProtocolError):  # json.dumps writes NaN and Infinity, and json.loads reads them back
@@ -79,16 +79,16 @@ def test_a_face_message_outside_a_show_is_ignored(tmp_path):
 def test_the_log_refuses_a_face_row_the_protocol_would_have_refused(tmp_path):
     log = SessionLog(tmp_path)
     with pytest.raises(ValueError, match="face"):
-        log.write("face", t=1.0, smile=0.5, cheek=0.0, jaw=0.0, present=False)
+        log.write("face", t=1.0, smile=0.5, squint=0.0, jaw=0.0, present=False)
     with pytest.raises(ValueError, match="face"):
-        log.write("face", t=1.0, smile=2.0, cheek=0.0, jaw=0.0, present=True)
+        log.write("face", t=1.0, smile=2.0, squint=0.0, jaw=0.0, present=True)
     assert not log.path.exists()
 
 
 def test_replay_and_the_reports_ignore_face_rows(tmp_path, clock):
     rows = show(tmp_path, [("cynic", [3, 2, 3, 3, 1]), ("absurdist", [1, 2, 0, 3, 3])])
     face = [{"schema": 2, "session": rows[0]["session"], "at": 1.0 + i, "event": "face", "t": i / 10, "smile": 0.5,
-             "cheek": 0.1, "jaw": 0.0, "present": True} for i in range(30)]
+             "squint": 0.1, "jaw": 0.0, "present": True} for i in range(30)]
     padded = rows[:1] + face[:15] + rows[1:4] + face[15:] + rows[4:]
     path = tmp_path / "padded.jsonl"
     path.write_text("".join(json.dumps(r) + "\n" for r in padded))
@@ -102,7 +102,7 @@ def test_replay_and_the_reports_ignore_face_rows(tmp_path, clock):
 
 
 def test_a_schema_1_log_has_no_face_rows(tmp_path):
-    row = {"schema": 1, "session": "s", "at": 1.0, "event": "face", "t": 1.0, "smile": 0.0, "cheek": 0.0, "jaw": 0.0,
+    row = {"schema": 1, "session": "s", "at": 1.0, "event": "face", "t": 1.0, "smile": 0.0, "squint": 0.0, "jaw": 0.0,
            "present": False}
     path = tmp_path / "v1.jsonl"
     path.write_text(json.dumps(row) + "\n")
@@ -163,3 +163,22 @@ def test_protocol_and_log_agree_on_the_time_bound(tmp_path):
 def test_a_bad_face_row_is_a_face_error_so_the_socket_sends_no_reply():
     with pytest.raises(FaceError):
         _parse({**FACE, "smile": 2})
+
+
+def test_the_first_live_show_with_cheek_rows_still_reads(tmp_path):
+    rows = [{"schema": 2, "session": "s", "at": 2.0, "event": "face", "t": 1.0, "smile": 0.1, "cheek": 0.0, "jaw": 0.0,
+             "present": True}]
+    path = tmp_path / "s.jsonl"
+    path.write_text("".join(json.dumps(r) + chr(10) for r in rows), encoding="utf-8")
+    assert read_session(path)[0]["cheek"] == 0.0
+
+
+@pytest.mark.parametrize("eyes", [{}, {"squint": 0.1, "cheek": 0.1}])
+def test_a_face_row_needs_exactly_one_eye_field(tmp_path, eyes):
+    with pytest.raises(ValueError):
+        SessionLog(tmp_path).write("face", t=1.0, smile=0.1, jaw=0.0, present=True, **eyes)
+
+
+def test_the_browser_may_not_send_the_old_cheek_field():
+    with pytest.raises(FaceError):
+        _parse({**{k: v for k, v in FACE.items() if k != "squint"}, "cheek": 0.2})

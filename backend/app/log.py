@@ -40,7 +40,8 @@ EVENTS = {
     "rating": ("value",),
     # Browser face features, numbers only, ~10 a second (D-145). `t` is the browser's frame time and `at` the arrival, on
     # the same OS clock (both run on this laptop), so `at - t` is the measured lag; negative means a clock fault. Never an image.
-    "face": ("t", "smile", "cheek", "jaw", "present"),
+    # `squint` is eyeSquint; the first live show (5783b7d24e3a) logged `cheek` (cheekSquint, always ~1e-5), still read.
+    "face": ("t", "smile", "jaw", "present"),
     "show_end": ("status",),
 }
 ENVELOPE = ("schema", "session", "at", "event")
@@ -210,10 +211,13 @@ def validate(record: dict) -> None:
     if event == "face":
         if not isinstance(record["present"], bool):
             raise ValueError("face.present must be a boolean")
-        for key, top in (("t", FACE_T_MAX), ("smile", 1), ("cheek", 1), ("jaw", 1)):
+        eye = [k for k in ("squint", "cheek") if k in record]
+        if len(eye) != 1:
+            raise ValueError("face needs exactly one of squint (or the legacy cheek)")
+        for key, top in (("t", FACE_T_MAX), ("smile", 1), (eye[0], 1), ("jaw", 1)):
             if not _is_number(record[key]) or not 0 <= record[key] <= top:
                 raise ValueError(f"face.{key} must be a number in range, got {record[key]!r}")
-        if not record["present"] and (record["smile"] or record["cheek"] or record["jaw"]):
+        if not record["present"] and (record["smile"] or record[eye[0]] or record["jaw"]):
             raise ValueError("face features must be 0 when present is false")
     if event == "rating" and not (_is_int(record["value"]) and 1 <= record["value"] <= 5):
         raise ValueError(f"rating.value must be 1-5, got {record['value']!r}")

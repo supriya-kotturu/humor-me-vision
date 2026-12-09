@@ -3,13 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "postinstall": "node scripts/prepare-face.mjs",
+    "predev": "node scripts/prepare-face.mjs",
+    "prebuild": "node scripts/prepare-face.mjs",
+    "face:model": "node scripts/prepare-face.mjs model",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:recorder": "node scripts/test-recorder.mjs"
+    "test:recorder": "node scripts/test-recorder.mjs",
+    "test:face": "node scripts/test-face.mjs"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "1.3.0",
     "next": "15.5",
     "react": "19.1.0",
     "react-dom": "19.1.0"

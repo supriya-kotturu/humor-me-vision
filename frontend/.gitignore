@@ -36,6 +36,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# MediaPipe WASM and model, copied or fetched by scripts/prepare-face.mjs
+/public/mediapipe/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
