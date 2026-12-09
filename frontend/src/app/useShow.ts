@@ -74,7 +74,7 @@ export function useShow() {
   const [faceStats, setFaceStats] = useState<FaceStats | null>(null);
   // Its own state, not the shared notice, which every line clears: the operator must see it for the whole show.
   const [faceError, setFaceError] = useState("");
-  // Shown only after the bit rating is in, so it can't anchor it.
+  // Shown only once the bit rating window has closed, so it can't anchor or correct the rating.
   const [smileLine, setSmileLine] = useState("");
   const smile = useRef({ bit: null as number | null, rows: [] as { smile: number; present: boolean }[], means: [] as number[], held: "" });
   // What the browser last asked for and the server has not answered yet, so a refusal can be undone.
@@ -286,7 +286,9 @@ export function useShow() {
                 s.bit = null; // rows between this window and the next bit's first line belong to no bit
                 s.rows = [];
               } else if (s.held) {
-                setSmileLine(s.held); // closed with no press
+                // On close, not on the press: the hold after a press still takes a corrected key, and a score seen
+                // then could change the rating it is meant to stay independent of.
+                setSmileLine(s.held);
                 s.held = "";
               }
             }
@@ -415,10 +417,6 @@ export function useShow() {
       ),
     );
     setPressed(key);
-    if (open.joke === null && smile.current.held) {
-      setSmileLine(smile.current.held);
-      smile.current.held = "";
-    }
     return true;
   }, []);
 
