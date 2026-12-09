@@ -1,9 +1,10 @@
-/* The theme's lilac, not the reference blue, so the charts match the page. Validated against the page surfaces:
-   light #6e5bd6 (the theme accent) vs grey #6b6b6b; dark #9c8af3 (the accent #b9a8ff is too light for the dark band)
-   vs grey #777777. Only the grey's chroma check fails, as expected for a de-emphasis grey. */
+/* Electric blue, the wave's edge colour: data is blue, controls are lilac (user choice). Blue against lilac is too close
+   to carry a meaning (normal-vision dE about 9, red-green colourblind dE 1 to 2), so the split is by place, not by hue
+   within a chart. Validated against the page surfaces and the grey: light #1f6fe0 / #6b6b6b, dark #4d9bf5 / #777777
+   (the wave's #5aa9ff is too bright for the dark band). Only the grey's chroma check fails, as expected. */
 .root {
   --surface: var(--background);
-  --series-1: #6e5bd6;
+  --series-1: #1f6fe0;
   --neutral: #6b6b6b;
   --ink-2: #5a5568;
   --grid: rgba(23, 20, 31, 0.12);
@@ -16,7 +17,7 @@
 
 @media (prefers-color-scheme: dark) {
   .root {
-    --series-1: #9c8af3;
+    --series-1: #4d9bf5;
     --neutral: #777777;
     --ink-2: #a6a0b8;
     --grid: rgba(236, 231, 248, 0.14);
