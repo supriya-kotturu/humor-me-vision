@@ -25,7 +25,7 @@ def test_valid_messages_parse():
     assert parse(frame({"type": "reaction", "bit": 1, "joke": 2, "key": "Space"}))["key"] == "Space"
     start = parse(frame({"type": "start", "context": CTX, "room": "live", "operator": "me", "extra": 1}))
     assert start == {"type": "start", "context": CTX, "room": "live", "operator": "me", "audience": "self", "consent": False,
-                     "rate_lines": True, "face": {"requested": False, "delegate": None}}
+                     "rate_lines": True, "smile_readout": False, "face": {"requested": False, "delegate": None}}
 
 
 @pytest.mark.parametrize("msg", [
