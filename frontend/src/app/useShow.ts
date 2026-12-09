@@ -271,7 +271,6 @@ export function useShow() {
               smile.current.bit = bit; // the bit's span starts at its first line and ends when its rating window opens
               smile.current.rows = [];
               smile.current.held = "";
-              setSmileLine("");
             }
             setLyrics((old) => ({ prev: old.current, current: msg.text, next, source, bit, lastBit: bit ?? old.lastBit }));
             setNotice("");
@@ -280,8 +279,9 @@ export function useShow() {
             if (msg.type === "bit_window") {
               const s = smile.current;
               if (msg.state === "open") {
+                setSmileLine(""); // the last bit's score stays up through this bit, but never while it is being rated
                 const bit = summarizeBit(s.rows);
-                s.held = readoutText(bit, median(s.means));
+                s.held = readoutText(msg.bit, bit, median(s.means));
                 if (bit) s.means.push(bit.mean);
                 s.bit = null; // rows between this window and the next bit's first line belong to no bit
                 s.rows = [];

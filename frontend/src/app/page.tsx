@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useShow, type ShowSetup, type ShowState } from "./useShow";
+import { READOUT_SOURCE } from "./smileReadout";
 import { REACTIONS, isPauseKey, keyInput, ratingFor, reactionKeyFor, type Room } from "./reactionKeys";
 import Waveform from "./Waveform";
 import TonightPanel from "./TonightPanel";
@@ -238,7 +239,7 @@ export default function Home() {
           </p>
           {setup.smileReadout && faceOn && (
             // Always rendered while on, so its line's height is kept and the buttons below never move (D-144).
-            <p className={styles.smileReadout} role="status">
+            <p className={styles.smileReadout} role="status" title={READOUT_SOURCE}>
               {smileLine || " "}
             </p>
           )}

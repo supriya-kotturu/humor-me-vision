@@ -20,9 +20,18 @@ export function median(xs: number[]): number | null {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
+// How the number is made, for the hover text and anyone reading a screenshot of it.
+export const READOUT_SOURCE =
+  "MediaPipe Face Landmarker, run in this browser: the mouthSmileLeft and mouthSmileRight blendshapes (0 to 1), " +
+  "averaged into one row per 100 ms. For a bit: the mean and the highest of those rows from its first line until " +
+  "its rating prompt, rows with no face left out. Earlier bits: the median of their means. No baseline, no model: " +
+  "raw numbers, not a rating.";
+
 // Raw numbers only: no level, no verdict, so nothing nudges the next rating beyond what the operator sees.
-export function readoutText(bit: BitSmile | null, soFar: number | null): string {
-  if (!bit) return "no face seen this bit";
-  const base = `smile ${bit.mean.toFixed(2)} avg · ${bit.peak.toFixed(2)} peak`;
-  return soFar === null ? base : `${base} · show so far ${soFar.toFixed(2)}`;
+// `n` rows are 100 ms each, so the seconds say how much face the numbers stand on.
+export function readoutText(bitNo: number, bit: BitSmile | null, soFar: number | null): string {
+  const head = `Bit ${bitNo + 1} smile`;
+  if (!bit) return `${head}: no face seen`;
+  const base = `${head}: ${bit.mean.toFixed(2)} avg · ${bit.peak.toFixed(2)} peak · ${(bit.n / 10).toFixed(1)} s of face`;
+  return soFar === null ? base : `${base} · earlier bits ${soFar.toFixed(2)}`;
 }
