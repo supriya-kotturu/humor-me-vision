@@ -4,6 +4,21 @@ export type FaceFrame = { smile: number; squint: number; jaw: number; present: b
 // The `face` message the server accepts (D-145): numbers only, exactly these fields.
 export type FaceRow = { type: "face"; t: number; smile: number; squint: number; jaw: number; present: boolean };
 
+export type StampedFrame = { capturedAt: number; frame: FaceFrame };
+
+/**
+ * Splits buffered frames at a window boundary by when they were captured, not when the worker answered, so
+ * worker latency can't move a frame into the next window. Frames older than `startMs` came back after their
+ * window was sent; they are dropped and counted as `late`, so the debug view shows them.
+ */
+export function takeWindow(buffer: StampedFrame[], startMs: number, endMs: number) {
+  return {
+    frames: buffer.filter((s) => s.capturedAt >= startMs && s.capturedAt < endMs).map((s) => s.frame),
+    rest: buffer.filter((s) => s.capturedAt >= endMs),
+    late: buffer.filter((s) => s.capturedAt < startMs).length,
+  };
+}
+
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 
 /**

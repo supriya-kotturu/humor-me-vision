@@ -16,6 +16,10 @@ movement. We keep three groups: `mouthSmile` (left, right), `eyeSquint` (left, r
 lifts the cheeks and narrows the eyes as well as moving the mouth, so the squint number helps tell a real smile from a
 polite one. MediaPipe also has `cheekSquint`, but it read about 0 for a whole live show, so we don't use it.
 
+The model runs in a **Web Worker**, not on the page's main thread. It took 40 ms a frame on the CPU, which would have
+stalled Kokoro audio and the operator's key presses. The page sends each camera frame to the worker, which reads the
+numbers, closes the frame and sends back only the numbers. If the worker is still busy, that frame is skipped.
+
 ## Why only the browser
 
 Invariant 2 says no image leaves the browser. Frames are read and dropped there; the server gets about 10 rows of numbers a
