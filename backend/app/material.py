@@ -79,14 +79,15 @@ class ShowMaterial:
     def set_history(self, history: dict[str, float]) -> None:
         self.history = dict(history)
 
-    def draw(self, bit: int, age: str) -> dict:
+    def draw(self, bit: int, age: str, venue: str) -> dict:
         """{topic, from, facts, sheet_id, list_id, recycled}. A bit takes from one pool by its number (`CHARACTER_EVERY`):
         the first topic in the seeded order that no earlier show and no earlier bit of this show used; if that pool has
         none, the other pool's; when every topic has been used, the least recently used of the bit's own pool (this
-        show's plays count as the latest) and `recycled`. An adult topic is skipped in a room outside STANDARD_AGES.
+        show's plays count as the latest) and `recycled`. An adult topic (bar and night life) is drawn only in a bar room
+        of STANDARD_AGES, the rule S2's training pool uses (sim/s2_data.py); a work event once got two bar bits.
         The facts are the least used this show, ties broken by the seeded order; the topic variant draws none."""
         want = CHARACTER if bit % CHARACTER_EVERY == 1 and self.variant != EVERYDAY_ONLY else EVERYDAY
-        eligible = [(t, src) for t, adult, src in self.topics if not adult or age in STANDARD_AGES]
+        eligible = [(t, src) for t, adult, src in self.topics if not adult or (venue == "bar" and age in STANDARD_AGES)]
         fresh = [(t, src) for t, src in eligible if normalise(t) not in self.history and t not in self._topic_plays]
         recycled = not fresh
         if recycled:

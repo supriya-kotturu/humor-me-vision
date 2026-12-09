@@ -263,7 +263,7 @@ class ThreadGenerator:
         # spent and logged as if the writer had used it. Judgment call, not measured: such a bit also gets no robot facts.
         if self.tonight and self.tonight.draw(bit):
             return None
-        return self.material.draw(bit, context["age"]) if self.material else None
+        return self.material.draw(bit, context["age"], context["venue"]) if self.material else None
 
     def set_tonight(self, tonight) -> None:
         self.tonight = tonight
