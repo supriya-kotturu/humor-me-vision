@@ -51,6 +51,8 @@ Changing anything here needs a new entry in decisions-detail.md.
 
 One operator presses the keys for every show. A key means a share of the room, not loudness.
 
+A show may be rating-only (`rate_lines` off, D-145): no line window and no `reaction` rows, each line followed by a fixed 2 s pause, and only the whole-bit rating asked. Readers treat a joke with no `reaction` row as unlabeled.
+
 | Key | Level | Meaning | Hold before next line |
 |---|---|---|---|
 | `W` | 3 | Most of the room, sustained | 2.5 s |
@@ -88,7 +90,7 @@ JSONL, one file per show in `data/sessions/`. Every row has `schema: 2`, `sessio
 
 | Event | Fields |
 |---|---|
-| `show_start` | `room` (`live`\|`sim`), `context` (`venue`, `energy`, `age`), `policy` (name, ε, α, prior), `generator_id`, `selector_id`, `git_sha`, `operator`, `audio` (consent, path or null) |
+| `show_start` | `room` (`live`\|`sim`), `context` (`venue`, `energy`, `age`), `policy` (name, ε, α, prior), `generator_id`, `selector_id`, `git_sha`, `operator`, `audio` (consent, path or null). Optional (v2, no bump): `rate_lines` (false = the operator rated only whole bits, so the log has no `reaction` rows; absent means true) and `face` (`requested`, `delegate` CPU/GPU/null, `failed` if the camera failed before the log existed) (D-145) |
 | `bit_decision` | `bit`, raw `obs` (`t`, `n_bits`, `context`, `last_mode`), `scores` per mode, `greedy`, `action`, `probs` |
 | `candidates` | `bit`, `joke`, `prompt_id`, `prompt`, `generator_id`, `items` (text, verdict, reason), optional `threads_lost` (a short reason per generator call that gave no thread, D-110; empty when none, absent in older logs) |
 | `joke_played` | `bit`, `joke`, `chosen`, `pick_prob`, `text`, `tts_seconds`, `audio_seconds`, `audio_start_at`, `audio_end_at` |
@@ -102,6 +104,7 @@ JSONL, one file per show in `data/sessions/`. Every row has `schema: 2`, `sessio
 | `resume` | `resumed_at`: the show clock. A pause with no resume means the show ended paused and runs to the end of the show (v2, D-92) |
 | `rating` | `value` (1–5) |
 | `face` | `t` (the browser's frame time, `Date.now()` at the centre of its 100 ms window; same OS clock as `at`, so `at - t` is the arrival lag and a negative value is a clock fault), `smile`, `squint` (eyeSquint; the first live show, `5783b7d24e3a`, logged `cheek` instead and still reads), `jaw` (0–1) and `present`: the browser's face features, about 10 a second while a show runs; numbers only, never an image (D-145). Features are 0 when `present` is false. Replay, acceptance and the ledger ignore it (v2, no bump) |
+| `face_status` | `state` (`failed`\|`stopped`), `reason`: why face capture failed or stopped after `show_start`, text of at most 200 characters, never image data (D-145). Replay and the ledger ignore it (v2, no bump) |
 | `show_end` | `status` (`finished`\|`aborted`) |
 
 Log raw context, never computed feature vectors. Replay recomputes `last_reward` from the labels.

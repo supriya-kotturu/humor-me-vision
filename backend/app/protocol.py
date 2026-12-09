@@ -136,6 +136,11 @@ def parse(frame: dict) -> dict:
         return {"type": kind, "bit": _int(msg, "bit"), "key": key}
     if kind == "face":
         return _face(msg)
+    if kind == "face_status":  # D-145: why capture failed or stopped, after `start`, so it cannot ride the start message
+        reason = msg.get("reason")
+        if msg.get("state") not in ("failed", "stopped"):
+            raise ProtocolError("state must be 'failed' or 'stopped'")
+        return {"type": kind, "state": msg["state"], "reason": reason[:200] if isinstance(reason, str) and reason.strip() else None}
     if kind == "rating":
         value = msg.get("value")
         if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 5:
@@ -167,8 +172,17 @@ def parse(frame: dict) -> dict:
         audience = msg.get("audience", "self")
         if audience not in ("self", "room"):
             raise ProtocolError("audience must be 'self' or 'room'")
+        rate_lines, face = msg.get("rate_lines", True), msg.get("face", False)
+        if not isinstance(rate_lines, bool):
+            raise ProtocolError("rate_lines must be true or false")
+        if not isinstance(face, bool):
+            raise ProtocolError("face must be true or false")
+        delegate = msg.get("face_delegate", "CPU")
+        if delegate not in ("CPU", "GPU"):
+            raise ProtocolError("face_delegate must be 'CPU' or 'GPU'")
         return {"type": kind, "context": {f: context[f] for f in ("venue", "energy", "age")}, "room": msg["room"],
-                "operator": operator, "audience": audience, "consent": consent, **({} if writer is None else {"writer": writer}),
+                "operator": operator, "audience": audience, "consent": consent, "rate_lines": rate_lines,
+                "face": {"requested": face, "delegate": delegate if face else None}, **({} if writer is None else {"writer": writer}),
                 **({} if prompt is None else {"prompt": prompt}), **({} if pick is None else {"distinct": pick}),
                 **({} if (tonight := parse_tonight(msg.get("tonight"))) is None else {"tonight": tonight})}
     raise ProtocolError(f"unknown message type {kind!r}")

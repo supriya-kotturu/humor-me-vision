@@ -37,11 +37,12 @@ cd backend
 
 | Client sends | Fields | Meaning |
 |---|---|---|
-| `start` | `context` (`venue`, `energy`, `age`), `room` (`sim`\|`live`), `operator`, `consent` (bool, default false) | Start a show. One at a time. `consent: true` means the operator confirmed the room agreed to be recorded |
+| `start` | `context` (`venue`, `energy`, `age`), `room` (`sim`\|`live`), `operator`, `consent` (bool, default false), `rate_lines` (bool, default true; false = no per-line keys, only the whole-bit rating, D-145), `face` (bool) and `face_delegate` (`CPU`\|`GPU`), logged in `show_start` | Start a show. One at a time. `consent: true` means the operator confirmed the room agreed to be recorded |
 | binary frame | 16-bit mono 16 kHz PCM, under 64 KiB | Room audio, only after `record`. Refused with an `error` when no recording was ever agreed; dropped silently once it ended |
 | `audio_start` | `wall_ms` (epoch ms) | Sent before the first audio frame: when the first sample was captured. Sets `start_at`; the arrival-time estimate is the fallback |
 | `audio_health` | `produced_s`, `elapsed_s`, `gap_ms`, `wall_s`, `rate` (numbers) | Every ~5 s of recording: audio the microphone delivered against capture time, silence filled for gaps, wall time, device rate. Warns below 99% of either; diagnostics only, not in the session log |
 | `audio_failed` | `reason` (optional text) | The browser could not open the microphone; the show runs unrecorded and the reason comes back in `record_stop` |
+| `face_status` | `state` (`failed`\|`stopped`), `reason` (optional text, cut to 200 characters) | Face capture failed to start or stopped (D-145). Logged as a `face_status` row, or in `show_start.face.failed` when it arrives before the log exists |
 | `played` | none | The browser finished playing the last audio |
 | `pause` / `resume` | none | The operator paused or resumed (the browser has already suspended or resumed playback). Written as a `pause` / `resume` row on the show clock. Refused with an `error`, the show going on, when no show is running (also during the microphone prompt), on `pause` while paused, and on `resume` while not paused. While paused the show holds: no line, bridge or cached line starts (the server waits for `played` with no timeout, and awaits the resume before the next one), and the reaction window and the hold stop their timers and resume with the time left; keys pressed meanwhile still count. A pause left open when the show ends runs to the end |
 | `reaction` | `bit`, `joke`, `key` (`W`, `K`, `Space`, `D`) | A key press. Counts only while that joke's window is open |

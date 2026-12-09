@@ -44,6 +44,7 @@ export default function Home() {
     consent: false,
     face: false,
     faceDelegate: "CPU",
+    rateLines: true,
     debug: false,
   });
   const [debug, setDebug] = useState(false); // the show screen's own toggle, seeded from the setup form
@@ -286,8 +287,8 @@ export default function Home() {
           <h2 className={styles.question}>Before you start a real show</h2>
           <ul>
             <li>
-              After each joke, press one key for what the room did: <kbd>W</kbd> big laugh, <kbd>K</kbd> laugh,{" "}
-              <kbd>Space</kbd> chuckle, <kbd>D</kbd> silence.
+              {setup.rateLines === false ? "After each bit's last joke" : "After each joke"}, press one key for what the room did:{" "}
+              <kbd>W</kbd> big laugh, <kbd>K</kbd> laugh, <kbd>Space</kbd> chuckle, <kbd>D</kbd> silence.
             </li>
             <li>Every press is saved and teaches the robot, so press only what really happened.</li>
             <li>
@@ -349,6 +350,10 @@ export default function Home() {
             <label className={styles.consent}>
               <input type="checkbox" checked={!!setup.face} onChange={(e) => set({ face: e.target.checked })} />
               Read my face for the reward: numbers only, no image leaves this browser.
+            </label>
+            <label className={styles.consent}>
+              <input type="checkbox" checked={setup.rateLines !== false} onChange={(e) => set({ rateLines: e.target.checked })} />
+              Rate every line (off: rate only whole bits, for face-reward shows).
             </label>
           </section>
 

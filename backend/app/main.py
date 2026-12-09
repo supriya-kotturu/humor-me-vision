@@ -240,6 +240,23 @@ def _log_face(live: types.SimpleNamespace, msg: dict) -> None:
         log.warning("face row dropped", exc_info=True)
 
 
+def _face_setup(live: types.SimpleNamespace, face: dict) -> dict:
+    """The `show_start.face` field. A failure reported before the log existed (the camera opens at launch) goes in as
+    `failed`; later ones are `face_status` rows."""
+    early, live.face_early = live.face_early, None
+    return {**face, **({"failed": early} if early else {})}
+
+
+def _log_face_status(live: types.SimpleNamespace, msg: dict) -> None:
+    if not live.running:
+        live.face_early = msg["reason"] or msg["state"]
+        return
+    try:
+        live.log.write("face_status", state=msg["state"], reason=msg["reason"])
+    except (ValueError, OSError):
+        log.warning("face_status row dropped", exc_info=True)
+
+
 async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.SimpleNamespace) -> None:
     seed = secrets.randbits(32)  # the director's seed, logged as policy.seed; selector and sim draw their own
     try:
@@ -294,7 +311,8 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
                            clock=clock, log=show_log, pauses=live.pauses, explore_seed=seed, operator=msg["operator"],
                            audio=audio, git_sha=sha, config=reaction_config, fallback=fallback,
                            bridge_lines=bridge_lines, cached=pool.bits, cache_info=pool,
-                           predict=predict_enabled(), pick_rule=pick_rule, audience=msg["audience"])
+                           predict=predict_enabled(), pick_rule=pick_rule, audience=msg["audience"],
+                           rate_lines=msg["rate_lines"], face=_face_setup(live, msg["face"]))
         finally:
             live.running = False
         status = "finished"
@@ -320,7 +338,7 @@ async def session(ws: WebSocket) -> None:
     played: asyncio.Queue = asyncio.Queue()
     live = types.SimpleNamespace(source=None, recorder=None, late=False, health=None, log=None,
                                  clock=None, pauses=Pauses(), running=False,
-                                 face_budget=FaceBudget())  # late: audio was asked for and ended
+                                 face_budget=FaceBudget(), face_early=None)  # late: audio was asked for and ended
     show = None
     try:
         while True:  # keeps running while the show does, so keys and "played" are heard
@@ -358,6 +376,8 @@ async def session(ws: WebSocket) -> None:
                 await _pause(ws, live, msg["type"])
             elif msg["type"] == "face":
                 _log_face(live, msg)
+            elif msg["type"] == "face_status":
+                _log_face_status(live, msg)
             elif msg["type"] == "rating":
                 await _rate(ws, live, msg["value"])
             elif msg["type"] == "bit_label":

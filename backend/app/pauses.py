@@ -92,5 +92,24 @@ class Pauses:
                 raise asyncio.TimeoutError
             left = max(0.0, left - (loop.time() - began))
 
+    async def sleep(self, seconds: float, clock) -> None:
+        """`clock.sleep` that does not run while paused, like `get_within`: the time left at a pause is what is left after it."""
+        left = seconds
+        while True:
+            await self.running()
+            began = clock.now()
+            sleeper = asyncio.ensure_future(clock.sleep(left))
+            halted = asyncio.ensure_future(self._halt.wait())
+            try:
+                await asyncio.wait({sleeper, halted}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                halted.cancel()
+                sleeper.cancel()
+            if not halted.done():
+                return
+            left = left - (clock.now() - began)
+            if left <= 0:
+                return
+
     def intervals(self) -> list[Interval]:
         return self._closed + ([(self._since, math.inf)] if self._since is not None else [])

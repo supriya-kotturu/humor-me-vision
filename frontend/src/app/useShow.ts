@@ -40,6 +40,8 @@ export type ShowSetup = {
   // Read the operator's face in the browser for the reward (D-145); numbers only, never an image.
   face?: boolean;
   faceDelegate?: FaceDelegate;
+  // Ask for a key after every line (default). Off: only the whole-bit rating, so the face is a natural reaction (D-145).
+  rateLines?: boolean;
   // The joke writer the operator picked (D-127); left out when the backend offers no choice.
   writer?: string;
   // The writer version and the distinct pick (D-129); left out when the backend offers no choice.
@@ -168,6 +170,13 @@ export function useShow() {
       // Opened at launch, not at the first line, so the model and camera are ready before the neutral-face baseline
       // starts. Rows sent before the server opens the show's log are dropped there, harmlessly.
       setFaceError("");
+      // Told to the server so the log says why a show has no face rows; sent once the socket is open.
+      const faceReports: object[] = [];
+      const reportFace = (state: "failed" | "stopped", error: unknown) => {
+        const report = { type: "face_status", state, reason: error instanceof Error ? error.message : String(error) };
+        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(report));
+        else faceReports.push(report);
+      };
       if (setup.face) {
         const token = ++faceToken.current;
         const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -178,6 +187,7 @@ export function useShow() {
           onStats: setFaceStats,
           onError: (error) => {
             if (token !== faceToken.current) return;
+            reportFace("stopped", error);
             stopFaceRef.current = null;
             setFaceOn(false);
             setFaceError(`Face reading stopped (${why(error)}). No face rows from here on.`);
@@ -192,12 +202,13 @@ export function useShow() {
           },
           (error) => {
             if (token !== faceToken.current) return;
+            reportFace("failed", error);
             setFaceError(`Couldn't read your face (${why(error)}). The show goes on without face rows.`);
           },
         );
       }
 
-      socket.onopen = () =>
+      socket.onopen = () => {
         socket.send(
           JSON.stringify({
             type: "start",
@@ -205,12 +216,17 @@ export function useShow() {
             room: setup.room,
             operator: setup.operator.trim(),
             consent: setup.consent,
+            rate_lines: setup.rateLines ?? true,
+            face: !!setup.face,
+            face_delegate: setup.faceDelegate ?? "CPU",
             ...(setup.writer ? { writer: setup.writer } : {}),
             ...(setup.prompt ? { prompt: setup.prompt } : {}),
             ...(setup.distinct !== undefined ? { distinct: setup.distinct } : {}),
             ...(setup.tonight ? { tonight: setup.tonight } : {}),
           }),
         );
+        for (const report of faceReports) socket.send(JSON.stringify(report));
+      };
       socket.onerror = () => {
         failed = true;
         setState("error");

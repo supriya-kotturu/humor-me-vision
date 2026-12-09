@@ -344,7 +344,7 @@ async def _speak(plan: _Plan, tts, clock):
         await plan.bank()
 
 
-async def _joke(bit, joke, plans, *, tts, player, source, clock, log, config, spawn, pauses):
+async def _joke(bit, joke, plans, *, tts, player, source, clock, log, config, spawn, pauses, rate_lines=True):
     """One joke, end to end. Returns the level for the bit's reward, or None when nothing was played, the room did not
     answer, or a pause overlapped the playback (D-92: the label is still logged, replay drops it by the same rule)."""
     plan = plans[joke]
@@ -374,6 +374,12 @@ async def _joke(bit, joke, plans, *, tts, player, source, clock, log, config, sp
     plan.played = True
     log.write("joke_played", bit=bit, joke=joke, chosen=chosen, pick_prob=prob, text=text,
               tts_seconds=tts_seconds, audio_seconds=wav_seconds(wav), audio_start_at=start, audio_end_at=end, **overhang)
+    if not rate_lines:
+        # No window and no `reaction` row: replay already treats a joke with none as unlabeled (D-145 addendum).
+        before = clock.now()
+        await pauses.sleep(config.line_gap_s, clock)
+        log.write("gap", bit=bit, joke=joke, planned_hold_s=config.line_gap_s, actual_gap_s=clock.now() - before)
+        return None
     level, key, latency = await source.reaction(bit, joke, config.timeout_s)
     log.write("reaction", bit=bit, joke=joke, source=source.source, level=level, key=key, latency_s=latency)
     before = clock.now()
@@ -556,7 +562,8 @@ async def run_show(director, room: str, context: dict, *, generator: Generator, 
                    fallback: Generator | None = None, bridge_lines: list[str] | None = None,
                    cached: dict[str, list[CachedBit]] | None = None, pauses: Pauses | None = None,
                    cache_info=None, bridge_seed: int | None = None, predict: bool = PREDICT_NEXT_BIT,
-                   pick_rule: str | None = None, audience: str = "self") -> None:
+                   pick_rule: str | None = None, audience: str = "self", rate_lines: bool = True,
+                   face: dict | None = None) -> None:
     """One show. `director` is an EpsilonSoft over LinUCB, already warm: the caller replays the career into it
     (app.director.load_director) so this loop never decides which rooms count."""
     modes = AudienceEnv().modes
@@ -593,7 +600,8 @@ async def run_show(director, room: str, context: dict, *, generator: Generator, 
               policy={"name": "linucb", "epsilon": director.eps, "alpha": inner.alpha, "prior": "uniform",
                       "seed": explore_seed},
               generator_id=generator.generator_id, selector_id=selector.selector_id, git_sha=git_sha,
-              pick_rule=pick_rule, operator=operator, audience=audience, audio=audio or {"consent": False, "path": None})
+              pick_rule=pick_rule, operator=operator, audience=audience, rate_lines=rate_lines,
+              **({} if face is None else {"face": face}), audio=audio or {"consent": False, "path": None})
     if (summary := getattr(generator, "tonight_summary", None)) and (tonight := summary()):
         log.write("tonight", **tonight)  # D-119: what the operator approved, and where it came from
     if bridge_lines or cache_report:  # invariant 6: what the show could play, what the rule dropped, the filler order
@@ -691,7 +699,7 @@ async def run_show(director, room: str, context: dict, *, generator: Generator, 
             levels = []
             for joke in range(jokes_per_bit):
                 levels.append(await _joke(bit, joke, plans, tts=tts, player=player, source=source, clock=clock, log=log,
-                                          config=config, spawn=spawn, pauses=pauses))
+                                          config=config, spawn=spawn, pauses=pauses, rate_lines=rate_lines))
                 if can_guess and joke + 1 == GUESS_AFTER_JOKE and bit + 1 < n_bits:
                     for j in range(joke + 1, jokes_per_bit):
                         _start_render(plans, j, tts, clock, spawn)  # this bit's own lines go first on the voice
