@@ -90,7 +90,7 @@ JSONL, one file per show in `data/sessions/`. Every row has `schema: 2`, `sessio
 
 | Event | Fields |
 |---|---|
-| `show_start` | `room` (`live`\|`sim`), `context` (`venue`, `energy`, `age`), `policy` (name, ε, α, prior), `generator_id`, `selector_id`, `git_sha`, `operator`, `audio` (consent, path or null). Optional (v2, no bump): `rate_lines` (false = the operator rated only whole bits, so the log has no `reaction` rows; absent means true) and `face` (`requested`, `delegate` CPU/GPU/null, `failed` if the camera failed before the log existed) (D-145) |
+| `show_start` | `room` (`live`\|`sim`), `context` (`venue`, `energy`, `age`), `policy` (name, ε, α, prior), `generator_id`, `selector_id`, `git_sha`, `operator`, `audio` (consent, path or null). Optional (v2, no bump): `rate_lines` (false = the operator rated only whole bits, so the log has no `reaction` rows; absent means true) and `face` (`requested`, `delegate` CPU/GPU/null, `failed` if the camera failed before the log existed) (D-145); `smile_readout` (true = the operator saw their smile after each bit rating; absent means false) |
 | `bit_decision` | `bit`, raw `obs` (`t`, `n_bits`, `context`, `last_mode`), `scores` per mode, `greedy`, `action`, `probs` |
 | `candidates` | `bit`, `joke`, `prompt_id`, `prompt`, `generator_id`, `items` (text, verdict, reason), optional `threads_lost` (a short reason per generator call that gave no thread, D-110; empty when none, absent in older logs) |
 | `joke_played` | `bit`, `joke`, `chosen`, `pick_prob`, `text`, `tts_seconds`, `audio_seconds`, `audio_start_at`, `audio_end_at` |

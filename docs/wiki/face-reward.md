@@ -20,6 +20,24 @@ The model runs in a **Web Worker**, not on the page's main thread. It took 40 ms
 stalled Kokoro audio and the operator's key presses. The page sends each camera frame to the worker, which reads the
 numbers, closes the frame and sends back only the numbers. If the worker is still busy, that frame is skipped.
 
+## Where the smile score comes from
+
+With "Show my smile after I rate" ticked, a line under the rating prompt reads, for example,
+`Bit 3 smile: 0.08 avg · 0.42 peak · 8.7 s of face · earlier bits 0.04`. Each part:
+
+| Part | How it is made |
+|---|---|
+| The model | MediaPipe Face Landmarker, running in the browser in a Web Worker. Each camera frame (about 15 a second) gives 52 blendshape scores from 0 to 1; frames are dropped after reading. |
+| `smile` | The mean of `mouthSmileLeft` and `mouthSmileRight` for a frame, averaged over the frames in each 100 ms window. Those windows are the `face` rows the server logs. |
+| The bit | Rows from the bit's first line until its rating prompt opens. Rows with no face are left out. |
+| `avg`, `peak` | The mean and the highest of those rows. |
+| `s of face` | How many rows had a face, times 0.1 s: how much the numbers stand on. |
+| `earlier bits` | The median of the earlier bits' averages in this show, so a bit can be read against your own level tonight. |
+
+It is a raw number, not a rating: there is no per-show baseline and no learned map yet (PR 5 and Exp 53). It shows only
+once the bit's rating window has closed and stays up through the next bit, so it can never steer the rating it sits
+next to.
+
 ## Why only the browser
 
 Invariant 2 says no image leaves the browser. Frames are read and dropped there; the server gets about 10 rows of numbers a

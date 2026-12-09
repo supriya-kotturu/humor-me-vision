@@ -312,7 +312,7 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
                            audio=audio, git_sha=sha, config=reaction_config, fallback=fallback,
                            bridge_lines=bridge_lines, cached=pool.bits, cache_info=pool,
                            predict=predict_enabled(), pick_rule=pick_rule, audience=msg["audience"],
-                           rate_lines=msg["rate_lines"], face=_face_setup(live, msg["face"]))
+                           rate_lines=msg["rate_lines"], smile_readout=msg["smile_readout"], face=_face_setup(live, msg["face"]))
         finally:
             live.running = False
         status = "finished"
