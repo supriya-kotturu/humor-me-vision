@@ -576,6 +576,14 @@
   letter-spacing: 0.02em;
 }
 
+.smileReadout {
+  min-height: 1.4em;
+  margin: 0;
+  font-size: 0.85rem;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
 .camera {
   position: fixed;
   top: 16px;

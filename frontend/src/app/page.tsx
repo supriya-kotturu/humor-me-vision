@@ -236,9 +236,10 @@ export default function Home() {
                     : "Now! How did the room react? Press one key."
                   : "Listen. Wait for the joke to finish."}
           </p>
-          {setup.smileReadout && faceOn && smileLine && (
-            <p className={styles.camera} role="status">
-              {smileLine}
+          {setup.smileReadout && faceOn && (
+            // Always rendered while on, so its line's height is kept and the buttons below never move (D-144).
+            <p className={styles.smileReadout} role="status">
+              {smileLine || " "}
             </p>
           )}
           <div className={styles.buttons}>
