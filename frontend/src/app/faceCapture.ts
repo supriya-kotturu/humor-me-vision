@@ -1,12 +1,15 @@
-import type { FaceLandmarker } from "@mediapipe/tasks-vision";
-import { summarizeWindow, type FaceFrame, type FaceRow } from "./faceWindow";
+import { summarizeWindow, takeWindow, type FaceRow, type StampedFrame } from "./faceWindow";
+import type { WorkerIn, WorkerOut } from "./face.worker";
 
 export type FaceDelegate = "CPU" | "GPU";
-export type FaceStats = { fps: number; medianMs: number };
+// workerMs: model time per frame, off the main thread. mainMs: what each grab costs the main thread. dropped: grab
+// ticks skipped because the worker was still busy.
+export type FaceStats = { fps: number; workerMs: number; mainMs: number; dropped: number };
 
 const ASSETS = "/mediapipe";
 const FRAME_MS = 1000 / 15; // enough to average a 100 ms window; more only costs the CPU Kokoro needs
 const WINDOW_MS = 100;
+const HOLD_MS = 100; // a window is summarised this long after it closes, so frames still in the worker land in it
 const STATS_MS = 1000;
 
 export type FaceSinks = {
@@ -18,46 +21,52 @@ export type FaceSinks = {
 
 const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : 0);
 
-function blendshapes(landmarker: FaceLandmarker, video: HTMLVideoElement): FaceFrame {
-  const categories = landmarker.detectForVideo(video, performance.now()).faceBlendshapes[0]?.categories;
-  if (!categories) return { smile: 0, squint: 0, jaw: 0, present: false };
-  const score = (name: string) => categories.find((c) => c.categoryName === name)?.score ?? 0;
-  return {
-    smile: (score("mouthSmileLeft") + score("mouthSmileRight")) / 2,
-    // eyeSquint, not cheekSquint: MediaPipe's cheekSquint stayed under 1e-5 for a whole live show (D-145 addendum).
-    squint: (score("eyeSquintLeft") + score("eyeSquintRight")) / 2,
-    jaw: score("jawOpen"),
-    present: true,
-  };
-}
-
 /**
- * Reads the operator's face in the browser (D-145): frames go to MediaPipe and are dropped, never drawn, encoded or
- * sent; only a numeric row per 100 ms leaves this function. Rejects when the model file or camera is unavailable.
- * Resolves to a stop function that releases the camera.
+ * Reads the operator's face (D-145): each frame goes to a worker running MediaPipe and is closed there, never
+ * drawn, encoded or sent back; only a numeric row per 100 ms leaves this function. Rejects when the model file,
+ * worker or camera is unavailable. Resolves to a stop function that releases the camera and ends the worker.
  */
 export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks): Promise<() => void> {
   const model = `${ASSETS}/face_landmarker.task`;
   if (!(await fetch(model, { method: "HEAD" })).ok) throw new Error("the face model is missing: run `npm run face:model`");
-  const { FaceLandmarker, FilesetResolver } = await import("@mediapipe/tasks-vision");
-  const landmarker = await FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(`${ASSETS}/wasm`), {
-    baseOptions: { modelAssetPath: model, delegate },
-    runningMode: "VIDEO",
-    outputFaceBlendshapes: true,
-    numFaces: 1,
-  });
+
+  // Classic, not `{ type: "module" }`: MediaPipe's wasm loader needs importScripts, which module workers lack.
+  const worker = new Worker(new URL("./face.worker.ts", import.meta.url));
+  const post = (m: WorkerIn, transfer: Transferable[] = []) => worker.postMessage(m, transfer);
+  let onFail: (error: unknown) => void = () => {};
+  worker.onerror = (e) => onFail(new Error(e.message || "the face worker crashed"));
+  worker.onmessageerror = () => onFail(new Error("the face worker sent an unreadable message"));
+  try {
+    await new Promise<void>((resolve, reject) => {
+      onFail = reject;
+      worker.onmessage = ({ data }: MessageEvent<WorkerOut>) => {
+        if (data.type === "ready") resolve();
+        else if (data.type === "init-failed") reject(new Error(data.message));
+      };
+      post({
+        type: "init",
+        model: new URL(model, location.href).href,
+        wasm: new URL(`${ASSETS}/wasm`, location.href).href,
+        delegate,
+      });
+    });
+  } catch (error) {
+    worker.terminate();
+    throw error;
+  }
+
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
   } catch (error) {
-    landmarker.close();
+    worker.terminate();
     throw error;
   }
   const video = document.createElement("video");
   const release = () => {
     stream.getTracks().forEach((track) => track.stop());
     video.srcObject = null;
-    landmarker.close();
+    worker.terminate();
   };
   video.muted = true;
   video.playsInline = true;
@@ -69,9 +78,12 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
     throw error;
   }
 
-  let frames: FaceFrame[] = [];
-  let costs: number[] = [];
+  let buffer: StampedFrame[] = [];
+  let workerCosts: number[] = [];
+  let mainCosts: number[] = [];
   let seen = 0;
+  let dropped = 0;
+  let inFlight = false; // one frame at a time: a queue would only add lag behind a slow model
   let lastTime = -1;
   let windowStart = Date.now();
   let statsAt = windowStart;
@@ -84,33 +96,59 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
     clearInterval(flush);
     release();
   };
+  const fail = (error: unknown) => {
+    if (stopped) return;
+    stop(); // a failure repeats every frame; stop once and say so rather than go silent
+    sinks.onError(error);
+  };
+  onFail = fail;
+  worker.onmessage = ({ data }: MessageEvent<WorkerOut>) => {
+    if (stopped) return;
+    if (data.type === "error") return fail(new Error(data.message));
+    if (data.type !== "result") return;
+    inFlight = false;
+    buffer.push({ capturedAt: data.capturedAt, frame: data.frame });
+    workerCosts.push(data.ms);
+    seen++;
+  };
 
-  const grab = setInterval(() => {
+  const grab = setInterval(async () => {
     if (video.readyState < 2 || video.currentTime === lastTime) return;
-    lastTime = video.currentTime;
-    const began = performance.now();
-    try {
-      frames.push(blendshapes(landmarker, video));
-    } catch (error) {
-      stop(); // a throw here repeats every frame; stop once and say so rather than go silent
-      sinks.onError(error);
+    if (inFlight) {
+      dropped++;
       return;
     }
-    costs.push(performance.now() - began);
-    seen++;
+    lastTime = video.currentTime;
+    inFlight = true;
+    const began = performance.now();
+    const capturedAt = Date.now();
+    try {
+      const bitmap = await createImageBitmap(video);
+      if (stopped) return bitmap.close();
+      post({ type: "frame", bitmap, capturedAt, ts: performance.now() }, [bitmap]);
+      mainCosts.push(performance.now() - began);
+    } catch (error) {
+      fail(error);
+    }
   }, FRAME_MS);
 
   const flush = setInterval(() => {
-    const end = Date.now();
-    const row = summarizeWindow(frames, windowStart, end);
-    if (row) sinks.onRow(row);
-    frames = [];
-    windowStart = end;
-    if (end - statsAt >= STATS_MS) {
-      sinks.onStats({ fps: (seen * 1000) / (end - statsAt), medianMs: median(costs) });
-      costs = [];
+    const now = Date.now();
+    while (now - HOLD_MS >= windowStart + WINDOW_MS) {
+      const end = windowStart + WINDOW_MS;
+      const { frames, rest } = takeWindow(buffer, windowStart, end);
+      buffer = rest;
+      const row = summarizeWindow(frames, windowStart, end);
+      if (row) sinks.onRow(row);
+      windowStart = end;
+    }
+    if (now - statsAt >= STATS_MS) {
+      sinks.onStats({ fps: (seen * 1000) / (now - statsAt), workerMs: median(workerCosts), mainMs: median(mainCosts), dropped });
+      workerCosts = [];
+      mainCosts = [];
       seen = 0;
-      statsAt = end;
+      dropped = 0;
+      statsAt = now;
     }
   }, WINDOW_MS);
 

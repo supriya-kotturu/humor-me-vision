@@ -173,7 +173,10 @@ export default function Home() {
       {busy && faceOn && (
         <p className={styles.camera} role="status">
           camera on
-          {debug && faceStats && ` · ${faceStats.fps.toFixed(1)} fps · ${faceStats.medianMs.toFixed(0)} ms median`}
+          {debug &&
+            faceStats &&
+            ` · ${faceStats.fps.toFixed(1)} fps · worker ${faceStats.workerMs.toFixed(0)} ms · main ${faceStats.mainMs.toFixed(1)} ms` +
+              (faceStats.dropped > 0 ? ` · ${faceStats.dropped} dropped` : "")}
         </p>
       )}
       {busy && faceError && (
