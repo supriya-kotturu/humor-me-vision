@@ -109,7 +109,7 @@ function SmileChart({ rows, spans, bits }: { rows: FaceSample[]; spans: Span[]; 
         {segments(inside).map((seg, i) => (
           <g key={i}>
             <polygon points={[...seg.map((p) => `${X(p.x)},${Y(p.smile)}`), `${X(seg[seg.length - 1].x)},${Y(y.lo)}`, `${X(seg[0].x)},${Y(y.lo)}`].join(" ")}
-              fill={`url(#${CSS.escape(fillId)})`} />
+              fill={`url("#${fillId}")`} />
             <polyline points={seg.map((p) => `${X(p.x)},${Y(p.smile)}`).join(" ")} className={styles.line} />
           </g>
         ))}
