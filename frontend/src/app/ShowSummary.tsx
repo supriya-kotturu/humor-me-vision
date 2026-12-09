@@ -6,6 +6,8 @@ import styles from "./ShowSummary.module.css";
 
 const W = 720;
 const f2 = (x: number) => x.toFixed(2);
+// With a long history one show moves a mode by thousandths; two decimals would print +0.00 and hide that it moved.
+const fDelta = (d: number) => `${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(Math.abs(d) < 0.01 ? 3 : 2)}`;
 
 type Tip = { x: number; y: number; head: string; rows: [string, string][] };
 
@@ -73,7 +75,7 @@ function LearntChart({ modes }: { modes: ModeLearnt[] }) {
               <circle cx={X(m.after)} cy={cy} r={5} className={styles.after} />
               <text x={W - R + 20} y={cy + 4} className={styles.value}>
                 {m.bits > 0
-                  ? `${f2(m.before)} → ${f2(m.after)} (${m.delta >= 0 ? "+" : "−"}${f2(Math.abs(m.delta))}) · ${m.bits} ${m.bits === 1 ? "bit" : "bits"}`
+                  ? `${f2(m.before)} → ${f2(m.after)} (${fDelta(m.delta)}) · ${m.bits} ${m.bits === 1 ? "bit" : "bits"}`
                   : `${f2(m.after)} · not tried`}
               </text>
             </g>
@@ -91,8 +93,8 @@ export default function ShowSummary({ learnt }: { learnt: ModeLearnt[] }) {
         <h2 id="learnt-h">What the robot learnt</h2>
         <p className={styles.note}>
           What it expects each mode to score in this room, from 0 to 1, before the show and after it. Only the bits you rated move it, and
-          only their own mode. The first rated bit in a mode moves it a lot, because the robot starts with a weak guess: one or two bits
-          mostly decide tonight&apos;s &quot;after&quot;.
+          only their own mode. &quot;Before&quot; already holds every earlier live show, so with many past shows one show moves a mode
+          only a little; a mode with few past bits in this room can move a lot.
         </p>
         <LearntChart modes={learnt} />
       </section>
