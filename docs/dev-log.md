@@ -347,6 +347,12 @@ Later, during the 90k extension run:
 - **Caught by:** a smile time course per hold, before the run was read as a negative result.
 - **Fix:** a plain sentence, one unscored practice cue first, "Relax your face." before each cue and "Hold it until the countdown ends" during it (`frontend/src/app/faceCheck.ts`). A test now keeps joke words out of the sentence. The first run stays as Exp 54's run 1, failed; the re-run is run 2, against the same bars.
 
+## 2026-12-09 · End screen: show rating saved, but the buttons stayed disabled and no charts appeared
+- **Symptom:** after live show `88002f57b2bf`, the rating buttons couldn't be clicked and "What the robot learnt" and "How you smiled" never appeared. The log has the rating (1, 2 s after `show_end`), so the server saved it.
+- **Cause:** not found. The screen waits in "saving" (buttons disabled, charts held back until the rating is done) until the server's `rating_saved` arrives, so a lost or unhandled reply leaves it stuck. A headless replay of the show's end (real `learnt`, a full smile chart, Lines on, a real mouse click) saved and drew both charts every time. Not replayed: the show's pause and resume, 9 minutes of a real face, the user's own browser.
+- **Caught by:** the user, live.
+- **Fix:** a safety net, not a root-cause fix. After 5 s without `rating_saved` the rating becomes "unconfirmed": the charts show, with a line saying the rating may not be saved. A late reply still turns it into "saved", and an error still re-asks (`frontend/src/app/reactionKeys.ts`, `useShow.ts`). Verified with a mock server that drops the reply. If it happens again, the browser console error is the next clue.
+
 ## 2026-12-02 · Exp 47: `review` looked in the wrong run folder; cold writers failed the GPU check
 
 - **Symptom 1:** building the B-vs-S2 vote, `versus_records` said "run first" although the bits existed. **Cause:** `run_dir` defaults its slot seed to Exp 33's (`exp32`); Exp 47 writes with `exp47`, and `main()`'s `review` called `run_dir(exp=exp, ...)` without the seed, so `review --exp 47` would have refused too. **Caught by:** a dry run before the user voted. **Fix:** pass `seed=exp.slot_seed` in both calls.

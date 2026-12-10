@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ReactionKey, Room } from "./reactionKeys";
+import { RATING_WAIT_MS, ratingAfterWait, ratingOnSaved, type ReactionKey, type RatingState, type Room } from "./reactionKeys";
 import { startRecorder } from "./recorder";
 import { median, readoutText, summarizeBit } from "./smileReadout";
 import { parseEnd, ratedBits, type EndBit, type EndSummary, type FaceSample, type Span } from "./endCharts";
@@ -14,8 +14,7 @@ const FLASH_MS = 700;
 
 export type ShowState = "idle" | "connecting" | "speaking" | "done" | "error";
 export type EndStatus = "finished" | "aborted";
-// ask: the prompt is up; saving: sent, waiting for the server; saved/skipped: done with this show.
-export type RatingState = "ask" | "saving" | "saved" | "skipped";
+export type { RatingState };
 // Who wrote a line (D-138): generated is the only one the writer made for this show; the rest are placeholders.
 export type LineSource = "generated" | "bridge" | "bank" | "cached";
 // `bit` is the joke line's bit, 0-based; null for filler, when `lastBit` is the bit played before it (null before the
@@ -82,6 +81,7 @@ export function useShow() {
   // Shown only once the bit rating window has closed, so it can't anchor or correct the rating.
   const [smileLine, setSmileLine] = useState("");
   const [summary, setSummary] = useState<ShowSummary | null>(null);
+  const ratingTimer = useRef<ReturnType<typeof setTimeout> | null>(null); // the wait for `rating_saved`
   // Kept whenever the face is on, for the end chart; numbers already in the browser, nothing new is captured.
   const faceKept = useRef({ rows: [] as FaceSample[], spans: new Map<number, Span>(), keys: new Map<number, string>() });
   const smile = useRef({ bit: null as number | null, rows: [] as { smile: number; present: boolean }[], means: [] as number[], held: "" });
@@ -146,6 +146,7 @@ export function useShow() {
       }
       contextRef.current?.close();
       if (flashTimer.current) clearTimeout(flashTimer.current);
+      if (ratingTimer.current) clearTimeout(ratingTimer.current);
     },
     [],
   );
@@ -190,6 +191,7 @@ export function useShow() {
       setNotice("");
       setWriter("");
       setEndStatus(null);
+      if (ratingTimer.current) clearTimeout(ratingTimer.current);
       setRating(null);
       setFlash(null);
       setPaused(false);
@@ -394,7 +396,8 @@ export function useShow() {
             if (msg.reason) setNotice(String(msg.reason));
           } else if (msg.type === "error") {
             setNotice(String(msg.message));
-            setRating((r) => (r === "saving" ? "ask" : r)); // a refused rating can be tried again
+            if (ratingTimer.current) clearTimeout(ratingTimer.current);
+            setRating((r) => (r === "saving" || r === "unconfirmed" ? "ask" : r)); // a refused rating can be tried again
             // Only the server's refusal of our own pause or resume (`about: "pause"`) undoes it; any other error
             // arriving meanwhile must not flip the state.
             const refused = msg.about === "pause" ? pendingPauseRef.current : null;
@@ -408,7 +411,8 @@ export function useShow() {
             setPaused(msg.paused === true);
             void (msg.paused === true ? context.suspend() : context.resume());
           } else if (msg.type === "rating_saved") {
-            setRating("saved");
+            if (ratingTimer.current) clearTimeout(ratingTimer.current);
+            setRating(ratingOnSaved);
             socket.close();
           } else if (msg.type === "show_end") {
             finished = true;
@@ -495,6 +499,8 @@ export function useShow() {
     }
     setRating("saving");
     socket.send(JSON.stringify({ type: "rating", value }));
+    if (ratingTimer.current) clearTimeout(ratingTimer.current);
+    ratingTimer.current = setTimeout(() => setRating(ratingAfterWait), RATING_WAIT_MS);
   }, []);
 
   return {
