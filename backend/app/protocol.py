@@ -141,6 +141,10 @@ def parse(frame: dict) -> dict:
         if msg.get("state") not in ("failed", "stopped"):
             raise ProtocolError("state must be 'failed' or 'stopped'")
         return {"type": kind, "state": msg["state"], "reason": reason[:200] if isinstance(reason, str) and reason.strip() else None}
+    if kind == "view":  # D-145: whether the operator can see the lines, and so their smile score; logged when it flips
+        if set(msg) != {"type", "lines"} or not isinstance(msg["lines"], bool):
+            raise ProtocolError("view takes exactly lines: true or false")
+        return {"type": kind, "lines": msg["lines"]}
     if kind == "rating":
         value = msg.get("value")
         if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 5:

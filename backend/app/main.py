@@ -258,6 +258,15 @@ def _log_face_status(live: types.SimpleNamespace, msg: dict) -> None:
         log.warning("face_status row dropped", exc_info=True)
 
 
+def _log_view(live: types.SimpleNamespace, msg: dict) -> None:
+    if not live.running:
+        return
+    try:
+        live.log.write("view", lines=msg["lines"])
+    except (ValueError, OSError):
+        log.warning("view row dropped", exc_info=True)
+
+
 async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.SimpleNamespace) -> None:
     seed = secrets.randbits(32)  # the director's seed, logged as policy.seed; selector and sim draw their own
     try:
@@ -380,6 +389,8 @@ async def session(ws: WebSocket) -> None:
                 _log_face(live, msg)
             elif msg["type"] == "face_status":
                 _log_face_status(live, msg)
+            elif msg["type"] == "view":
+                _log_view(live, msg)
             elif msg["type"] == "rating":
                 await _rate(ws, live, msg["value"])
             elif msg["type"] == "bit_label":

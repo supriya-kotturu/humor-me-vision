@@ -48,19 +48,14 @@ export type ShowSetup = {
   faceDelegate?: FaceDelegate;
   // Ask for a key after every line (default). Off: only the whole-bit rating, so the face is a natural reaction (D-145).
   rateLines?: boolean;
-  // After the bit rating is pressed, show how much the operator smiled during the bit (D-145 addendum). The setup form
-  // ticks it with `face`; seeing it may change how they rate. Needs `face`.
-  smileReadout?: boolean;
-  // Ask the server to name each bit's mode and what the robot learnt in the end message. On in every setup preset; the
-  // modes stay hidden during a show either way.
-  showLearnt?: boolean;
   // The joke writer the operator picked (D-127); left out when the backend offers no choice.
   writer?: string;
   // The writer version and the distinct pick (D-129); left out when the backend offers no choice.
   prompt?: string;
   distinct?: boolean;
   // What the operator approved on the pre-show panel (D-119); left out when nothing was approved.
-  // Show the lines on screen (D-138); display only, never sent to the backend.
+  // Show the lines on screen (D-138), and with them the smile readout. Its state at Start is logged as
+  // `show_start.smile_readout`; later flips are sent as `view` messages.
   debug?: boolean;
   tonight?: { facts: string[]; market: string | null; gists: string[] };
 };
@@ -85,7 +80,7 @@ export function useShow() {
   // Shown only once the bit rating window has closed, so it can't anchor or correct the rating.
   const [smileLine, setSmileLine] = useState("");
   const [summary, setSummary] = useState<ShowSummary | null>(null);
-  // Kept only when the readout is on; numbers already in the browser, nothing new is captured.
+  // Kept whenever the face is on, for the end chart; numbers already in the browser, nothing new is captured.
   const faceKept = useRef({ rows: [] as FaceSample[], spans: new Map<number, Span>(), keys: new Map<number, string>() });
   const smile = useRef({ bit: null as number | null, rows: [] as { smile: number; present: boolean }[], means: [] as number[], held: "" });
   // What the browser last asked for and the server has not answered yet, so a refusal can be undone.
@@ -136,6 +131,12 @@ export function useShow() {
     },
     [],
   );
+
+  // Whether the operator could see the lines, and so the smile score, from now on; the log keeps it (invariant 6).
+  const sendView = useCallback((lines: boolean) => {
+    const socket = socketRef.current;
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "view", lines }));
+  }, []);
 
   const closeWindow = useCallback(() => {
     windowRef.current = null;
@@ -205,8 +206,8 @@ export function useShow() {
         startFaceCapture(setup.faceDelegate ?? "CPU", {
           onRow: (row) => {
             if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(row));
-            if (setup.smileReadout && smile.current.bit !== null) smile.current.rows.push(row);
-            if (setup.smileReadout) faceKept.current.rows.push({ t: row.t, smile: row.smile, present: row.present });
+            if (smile.current.bit !== null) smile.current.rows.push(row);
+            faceKept.current.rows.push({ t: row.t, smile: row.smile, present: row.present });
           },
           onStats: setFaceStats,
           onError: (error) => {
@@ -242,8 +243,8 @@ export function useShow() {
             consent: setup.consent,
             rate_lines: setup.rateLines ?? true,
             face: !!setup.face,
-            smile_readout: !!setup.face && !!setup.smileReadout,
-            show_learnt: !!setup.showLearnt,
+            smile_readout: !!setup.face && !!setup.debug,
+            show_learnt: true, // the end screen always shows what the robot learnt (D-145)
             face_delegate: setup.faceDelegate ?? "CPU",
             ...(setup.writer ? { writer: setup.writer } : {}),
             ...(setup.prompt ? { prompt: setup.prompt } : {}),
@@ -384,7 +385,7 @@ export function useShow() {
             const parsed = parseEnd(msg);
             setSummary({
               ...parsed,
-              face: setup.face && setup.smileReadout ? { rows: kept.rows, spans: [...kept.spans.values()], bits: ratedBits(kept.keys, parsed.bits) } : null,
+              face: setup.face ? { rows: kept.rows, spans: [...kept.spans.values()], bits: ratedBits(kept.keys, parsed.bits) } : null,
             });
             setState("done");
             // The socket stays open for the rating row, unless the show died before it had a log: then there is
@@ -460,6 +461,6 @@ export function useShow() {
 
   return {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
-    paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary,
+    paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary, sendView,
   };
 }

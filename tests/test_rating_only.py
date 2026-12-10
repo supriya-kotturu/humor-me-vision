@@ -184,3 +184,22 @@ def test_show_learnt_is_a_bool_off_by_default():
     for bad in ("yes", 1, None):
         with pytest.raises(ProtocolError):
             start_msg(show_learnt=bad)
+
+
+def test_view_is_a_bool_and_nothing_else():
+    assert parse({"text": json.dumps({"type": "view", "lines": True})}) == {"type": "view", "lines": True}
+    for bad in ({"lines": "yes"}, {"lines": 1}, {}, {"lines": True, "extra": 1}):
+        with pytest.raises(ProtocolError):
+            parse({"text": json.dumps({"type": "view", **bad})})
+
+
+def test_a_view_flip_is_a_row_during_a_show_and_ignored_outside(tmp_path):
+    main, live, _ = _live(True, tmp_path)
+    main._log_view(live, {"type": "view", "lines": True})
+    (row,) = read_session(live.log.path)
+    assert (row["event"], row["lines"]) == ("view", True) and isinstance(row["at"], float)
+    main, idle, _ = _live(False, tmp_path / "idle")
+    main._log_view(idle, {"type": "view", "lines": True})
+    assert not idle.log.path.exists()
+    with pytest.raises(ValueError):
+        live.log.write("view", lines="yes")
