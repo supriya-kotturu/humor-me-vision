@@ -9,6 +9,7 @@ import uuid
 SCHEMA = 2  # v2 adds the `bridge`, `cache`, `pause`, `resume`, `prep`, `prediction` and `material` events; a v1 log has none and replays unchanged
 READABLE = (1, 2)
 SESSIONS = pathlib.Path(__file__).resolve().parents[2] / "data" / "sessions"
+FACE_CHECKS = SESSIONS.parent / "face-checks"
 
 # Required fields per event. A field may be present with value None where the plan allows null.
 EVENTS = {
@@ -48,6 +49,10 @@ EVENTS = {
     # Start is `show_start.smile_readout`.
     "view": ("lines",),
     "show_end": ("status",),
+    # Exp 54's guided face check (D-146 addendum): one `check_start`, a `cue` row per held cue, then `face` rows. `t0`/`t1` are on
+    # the face rows' `t` clock. Written by app/face_check.py, which checks the fields; here only the required keys.
+    "check_start": ("check", "git_sha"),
+    "cue": ("cue", "round", "t0", "t1"),
 }
 ENVELOPE = ("schema", "session", "at", "event")
 # `face.t` is epoch seconds; the cap rejects a browser sending milliseconds (about 1.8e12) instead of seconds (about 1.8e9).
@@ -116,7 +121,7 @@ def validate(record: dict) -> None:
     event = record["event"]
     if not isinstance(event, str) or event not in EVENTS:
         raise ValueError(f"unknown event {event!r}")
-    if event in ("prep", "bridge", "cache", "pause", "resume", "prediction", "material", "tonight", "tonight_use", "bit_label", "face", "face_status", "view") and record["schema"] < 2:
+    if event in ("prep", "bridge", "cache", "pause", "resume", "prediction", "material", "tonight", "tonight_use", "bit_label", "face", "face_status", "view", "check_start", "cue") and record["schema"] < 2:
         raise ValueError(f"a schema 1 log has no {event} event")
     _need_keys(event, record, EVENTS[event])
     for (name, field), allowed in CHOICES.items():

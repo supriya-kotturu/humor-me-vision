@@ -40,6 +40,8 @@ VALID = {
     "face": dict(t=12.5, smile=0.4, squint=0.2, jaw=0.1, present=True),
     "face_status": dict(state="failed", reason="Permission denied"),
     "view": dict(lines=True),
+    "check_start": dict(check={"version": 1, "hold_s": 5, "drop_s": 1, "rounds": 2, "seed": 7, "delegate": None}, git_sha="abc123"),
+    "cue": dict(cue="neutral", round=1, t0=12.0, t1=17.0),
     "show_end": dict(status="finished"),
 }
 NON_ASCII = "café ☃"

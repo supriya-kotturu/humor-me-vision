@@ -2585,3 +2585,9 @@ Branch `feat/face-features-v2`. User decision. **Widens CLAUDE.md invariant 2** 
 - **Cost.** Landmarks are 478 x 2 floats a frame, posted only with the monitor on. The draw runs in the page's animation frame; the panel shows its mean ms next to the worker ms. Judgment call, not measured beyond a fake camera in headless Chrome (worker 9 to 25 ms, main 0.3 to 0.5 ms with the panel open, no face so no outline was drawn there).
 - **Guidance: debug view changes the face.** Seeing yourself and your scores changes the face you make. Debug view is for testing the detector, not for counted checkpoint shows: run counted shows with Lines off (blind) from checkpoint 2 on. The pilot shows that had the readout on stay as counted.
 - **Not measured.** The outline was not seen on a real face (fake camera only); the user checks it live. The 5 s window and the 90 / 50 cut-offs are chosen, not derived.
+
+**D-146 addendum (2026-12-09, `feat/face-check-backend`; light log): the guided face check posts once at the end, to `POST /face-check`.** User decisions. Judgment calls, not measured.
+- **Post once at the end.** The page keeps the cues and face rows, then sends them in one request; the backend validates and writes `data/face-checks/<id>.jsonl`. Rejected: a websocket check session (about twice the code and it touches the show loop). Cost: a crash mid-check loses that run.
+- **Own page, `/face-check`.** Rejected: a button inside the show page.
+- **5 s holds, 2 rounds, shuffled; the first 1 s of each hold is dropped** for reaction time. Rejected: 8 s x 1 round, 3 s x 3 rounds. The head cues now also use 5 s holds, replacing the 3 s in the head-pose entry above.
+- **Backend rules.** Every row passes the show socket's face check; unknown keys are rejected everywhere; at most 6000 rows, 64 cues, 2 MB; nothing is written on a rejection. `t`, `t0` and `t1` are epoch seconds. Log rows: `check_start`, one `cue` per hold, then `face` rows.
