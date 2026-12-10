@@ -238,6 +238,8 @@ data/external/
 
 # Live show logs: replay data, local only
 data/sessions/
+# Exp 54 guided face checks: numeric face rows (D-146 addendum)
+data/face-checks/
 
 # Permission emails: personal addresses, and this repo is public
 data/permissions/
