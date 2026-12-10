@@ -195,3 +195,7 @@ assert.equal(rk.ratingOnSaved("unconfirmed"), "saved"); // a late reply still co
 assert.equal(rk.ratingOnSaved("saving"), "saved");
 assert.equal(rk.ratingOnSaved("skipped"), "skipped");
 console.log("rating wait ok");
+const sp2 = await import("../src/app/setupPresets.ts");
+assert.equal(sp2.FACE_LIMITS.length, 4);
+assert.ok(sp2.FACE_LIMITS.some((l) => /talk/.test(l)), "the talking limit (Exp 54 bar b) is stated");
+console.log("face limits ok");

@@ -616,3 +616,8 @@
 .presenceWarn {
   color: var(--placeholder);
 }
+
+/* Face reward limits (Exp 54): quiet, like .help, so it informs without crowding the form. */
+.limits { font-size: 0.85rem; opacity: 0.8; text-align: left; }
+.limits p { margin: 0 0 4px; }
+.limits ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 2px; }
