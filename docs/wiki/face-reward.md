@@ -53,6 +53,12 @@ when the readout was on, so a show without the readout never shows you your smil
 adds a chart of what the director expected for each mode before and after the show and names each bit's mode in the bands. It does
 not use the face and is off by default, because seeing styles next to ratings could teach you to rate by style.
 
+## Seeing what the camera reads
+
+Turn on the Lines switch and a panel shows your mirrored camera with the face outline drawn on it, a bar for each score and
+how long the model takes. It is only for testing: the picture stays in your tab and nothing in it is sent or logged. Seeing
+yourself changes your face, so keep Lines off in shows that count.
+
 ## Why only the browser
 
 Invariant 2 says no image leaves the browser. Frames are read and dropped there; the server gets about 10 rows of numbers a

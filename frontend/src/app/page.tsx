@@ -7,6 +7,7 @@ import { REACTIONS, isPauseKey, keyInput, ratingFor, reactionKeyFor, type Room }
 import Waveform from "./Waveform";
 import TonightPanel from "./TonightPanel";
 import Lyrics from "./Lyrics";
+import FaceMonitor from "./FaceMonitor";
 import ShowSummary from "./ShowSummary";
 import RoomStrip from "./RoomStrip";
 import WriterPicker from "./WriterPicker";
@@ -39,6 +40,7 @@ export default function Home() {
   const {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
     paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary, sendView,
+    monitor, faceView, landmarks, setMonitorOn,
   } = useShow();
   const [setup, setSetup] = useState<ShowSetup>({
     venue: "bar",
@@ -58,6 +60,11 @@ export default function Home() {
   const busy = state === "connecting" || state === "speaking";
   // Display only; whether a press sends is decided in `react`. A simulated room opens windows too.
   const canReact = room === "live" && reactionWindow !== null;
+
+  // Debug view (the Lines switch) also shows the face monitor; the hook draws and keeps landmarks only while it is on.
+  useEffect(() => {
+    setMonitorOn(busy && debug);
+  }, [busy, debug, setMonitorOn]);
 
   // Keys are read only during a show. No control can hold focus then (the form and dialog are gone and the
   // reaction buttons never take it), so a key press can't also click a button.
@@ -196,6 +203,16 @@ export default function Home() {
               (faceStats.late > 0 ? ` · ${faceStats.late} late` : "") +
               (faceStats.cameraGaps > 0 ? ` · ${faceStats.cameraGaps} camera gap` : "")}
         </p>
+      )}
+      {busy && debug && faceOn && faceView && (
+        <FaceMonitor
+          stream={faceView.stream}
+          contours={faceView.contours}
+          landmarks={landmarks}
+          row={monitor?.row ?? null}
+          bitMean={monitor?.bitMean ?? null}
+          stats={faceStats}
+        />
       )}
       {busy && faceError && (
         <p className={styles.camera} role="alert">

@@ -146,3 +146,17 @@ assert.deepEqual(sp.PRESETS.classic, { face: false, rateLines: true });
 assert.deepEqual(Object.keys(sp.PRESETS).sort(), ["classic", "face"]);
 assert.equal(sp.DEFAULT_PRESET, "face");
 console.log("setup presets ok");
+
+// debug view's face monitor: fixed axes, centred angle bar, box, running line
+const fm = await import("../src/app/monitorBars.ts");
+assert.deepEqual([fm.barPercent(0.5), fm.barPercent(-1), fm.barPercent(3)], [50, 0, 100]);
+assert.equal(fm.formatScore(0.456), "0.46");
+assert.deepEqual(fm.angleBar(45), { left: 50, width: 25 });
+assert.deepEqual(fm.angleBar(-90), { left: 0, width: 50 });
+assert.deepEqual(fm.angleBar(400), { left: 50, width: 50 });
+assert.equal(fm.formatAngle(-12.4), "-12°");
+assert.equal(fm.formatAngle(0), "+0°");
+assert.deepEqual(fm.landmarkBox([0.2, 0.3, 0.6, 0.1, 0.4, 0.9]), { x0: 0.2, y0: 0.1, x1: 0.6, y1: 0.9 });
+assert.equal(fm.bitLine(0.456), "this bit so far: smile 0.46 avg");
+assert.equal(fm.bitLine(null), "this bit so far: smile no face seen");
+console.log("face monitor ok");

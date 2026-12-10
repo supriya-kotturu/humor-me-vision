@@ -22,16 +22,21 @@ export type FaceSinks = {
   onStats: (stats: FaceStats) => void;
   // Capture died mid-show (e.g. a lost GPU context); the camera is already released when this is called.
   onError: (error: unknown) => void;
+  // Debug view only (D-146 addendum): the face's landmarks as packed x, y in 0..1, or null with no face. Never sent or kept.
+  onLandmarks?: (points: Float32Array | null) => void;
 };
+
+// What debug view draws from: the camera stream (shown mirrored in this tab only) and the outline's index pairs.
+export type FaceHandle = (() => void) & { stream: MediaStream; contours: number[]; setLandmarks: (on: boolean) => void };
 
 const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : 0);
 
 /**
  * Reads the operator's face (D-145): each frame goes to a worker running MediaPipe and is closed there, never
- * drawn, encoded or sent back; only a numeric row per 100 ms leaves this function. Rejects when the model file,
+ * drawn, encoded or sent back (the debug preview is the camera stream in a local <video>, not these frames); only a numeric row per 100 ms leaves this function. Rejects when the model file,
  * worker or camera is unavailable. Resolves to a stop function that releases the camera and ends the worker.
  */
-export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks): Promise<() => void> {
+export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks): Promise<FaceHandle> {
   const model = `${ASSETS}/face_landmarker.task`;
   if (!(await fetch(model, { method: "HEAD" })).ok) throw new Error("the face model is missing: run `npm run face:model`");
 
@@ -41,11 +46,15 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
   let onFail: (error: unknown) => void = () => {};
   worker.onerror = (e) => onFail(new Error(e.message || "the face worker crashed"));
   worker.onmessageerror = () => onFail(new Error("the face worker sent an unreadable message"));
+  let contours: number[] = [];
   try {
     await new Promise<void>((resolve, reject) => {
       onFail = reject;
       worker.onmessage = ({ data }: MessageEvent<WorkerOut>) => {
-        if (data.type === "ready") resolve();
+        if (data.type === "ready") {
+          contours = data.contours;
+          resolve();
+        }
         else if (data.type === "init-failed") reject(new Error(data.message));
       };
       post({
@@ -102,6 +111,7 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
   let windowStart = Date.now();
   let statsAt = windowStart;
 
+  let wantLandmarks = false;
   let stopped = false;
   const stop = () => {
     if (stopped) return;
@@ -121,6 +131,7 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
     if (data.type !== "result") return;
     inFlight = false;
     buffer.push({ capturedAt: data.capturedAt, frame: data.frame });
+    if (wantLandmarks) sinks.onLandmarks?.(data.landmarks ?? null);
     workerCosts.push(data.ms);
     seen++;
   };
@@ -182,5 +193,12 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
   onFail = fail;
   if (early) fail(early);
 
-  return stop;
+  return Object.assign(stop, {
+    stream,
+    contours,
+    setLandmarks: (on: boolean) => {
+      wantLandmarks = on;
+      if (!stopped) post({ type: "landmarks", on });
+    },
+  });
 }
