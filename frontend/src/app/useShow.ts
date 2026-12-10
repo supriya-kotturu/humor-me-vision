@@ -2,8 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RATING_WAIT_MS, ratingAfterWait, ratingOnSaved, type ReactionKey, type RatingState, type Room } from "./reactionKeys";
-
-export type { RatingState };
 import { startRecorder } from "./recorder";
 import { median, readoutText, summarizeBit } from "./smileReadout";
 import { parseEnd, ratedBits, type EndBit, type EndSummary, type FaceSample, type Span } from "./endCharts";
@@ -16,7 +14,7 @@ const FLASH_MS = 700;
 
 export type ShowState = "idle" | "connecting" | "speaking" | "done" | "error";
 export type EndStatus = "finished" | "aborted";
-// ask: the prompt is up; saving: sent, waiting for the server; saved/skipped: done with this show.
+export type { RatingState };
 // Who wrote a line (D-138): generated is the only one the writer made for this show; the rest are placeholders.
 export type LineSource = "generated" | "bridge" | "bank" | "cached";
 // `bit` is the joke line's bit, 0-based; null for filler, when `lastBit` is the bit played before it (null before the
@@ -83,8 +81,8 @@ export function useShow() {
   // Shown only once the bit rating window has closed, so it can't anchor or correct the rating.
   const [smileLine, setSmileLine] = useState("");
   const [summary, setSummary] = useState<ShowSummary | null>(null);
+  const ratingTimer = useRef<ReturnType<typeof setTimeout> | null>(null); // the wait for `rating_saved`
   // Kept whenever the face is on, for the end chart; numbers already in the browser, nothing new is captured.
-  const ratingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const faceKept = useRef({ rows: [] as FaceSample[], spans: new Map<number, Span>(), keys: new Map<number, string>() });
   const smile = useRef({ bit: null as number | null, rows: [] as { smile: number; present: boolean }[], means: [] as number[], held: "" });
   // What the browser last asked for and the server has not answered yet, so a refusal can be undone.

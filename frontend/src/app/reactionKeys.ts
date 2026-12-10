@@ -82,6 +82,8 @@ export function isPauseKey(input: KeyInput): boolean {
 // The end screen waits this long for the server to confirm a show rating. Past it the charts show anyway, with a line
 // saying the rating wasn't confirmed: a lost reply must never leave the screen stuck on disabled buttons.
 export const RATING_WAIT_MS = 5000;
+// ask: the prompt is up; saving: sent, waiting for the server; saved/skipped: done with this show;
+// unconfirmed: no reply within the wait, so the end screen moves on without knowing whether it was saved.
 export type RatingState = "ask" | "saving" | "saved" | "skipped" | "unconfirmed";
 export const ratingAfterWait = (r: RatingState | null): RatingState | null => (r === "saving" ? "unconfirmed" : r);
 // A confirmation that arrives late still counts.
