@@ -50,3 +50,27 @@ assert.equal(readoutText(2, null, 0.1), "Bit 3 smile: no face seen");
 assert.equal(readoutText(0, bit, null), "Bit 1 smile: 0.30 avg · 0.50 peak · 0.3 s of face");
 assert.equal(readoutText(0, bit, 0.04), "Bit 1 smile: 0.30 avg · 0.50 peak · 0.3 s of face · earlier bits 0.04");
 console.log("face window ok");
+
+// End screen data (D-145 addendum)
+const ss = await import("../src/app/endCharts.ts");
+
+// axes use round numbers
+const a1 = ss.axis(0, 0.42);
+assert.deepEqual([a1.lo, a1.hi, a1.ticks.length], [0, 0.5, 6]);
+const ax = ss.axis(0.43, 0.61);
+assert.ok(ax.lo <= 0.43 && ax.hi >= 0.61 && ax.ticks[0] === ax.lo);
+
+// dumbbell rows: best expected reward first; an untried mode has delta exactly 0
+const dm = ss.dumbbellRows([
+  { mode: "a", before: 0.4, after: 0.4, bits: 0, learned: 0 },
+  { mode: "b", before: 0.5, after: 0.62, bits: 2, learned: 2 },
+]);
+assert.deepEqual(dm.map((m) => m.mode), ["b", "a"]);
+assert.equal(dm[1].delta, 0);
+
+// the end message: a malformed or missing field is dropped, never drawn
+const learntOk = { modes: [{ mode: "a", before: 0.4, after: 0.5, bits: 1, learned: 1 }] };
+assert.equal(ss.parseEnd({ learnt: learntOk }).learnt.length, 1);
+assert.equal(ss.parseEnd({}).learnt, null);
+assert.equal(ss.parseEnd({ learnt: { modes: [{ mode: "a", before: "x" }] } }).learnt, null);
+console.log("end screen data ok");
