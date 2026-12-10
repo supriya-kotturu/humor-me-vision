@@ -225,8 +225,8 @@ export default function Home() {
         </p>
       )}
 
-      {/* After the show rating, so the chart can't colour it. */}
-      {state === "done" && !ratingUp && summary?.learnt && <ShowSummary learnt={summary.learnt} />}
+      {/* After the show rating, not before: the smile chart could otherwise colour how the show is rated. */}
+      {state === "done" && !ratingUp && summary && <ShowSummary summary={summary} />}
 
       {busy ? (
         <section className={styles.panel} aria-label="Reactions">

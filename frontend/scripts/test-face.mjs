@@ -53,8 +53,35 @@ console.log("face window ok");
 
 // End screen data (D-145 addendum)
 const ss = await import("../src/app/endCharts.ts");
+const fs = (t, smile, present = true) => ({ t, smile, present });
 
-// axes use round numbers
+// smoothing averages the rows within +-0.5 s that had a face, and skips rows with none
+const sm = ss.smooth([fs(10, 0), fs(10.1, 0.3), fs(10.2, 0.6), fs(10.3, 0.9, false), fs(12, 0.4)], 10);
+assert.equal(sm.length, 4);
+near(sm[1].smile, 0.3);
+near(sm[3].smile, 0.4);
+near(sm[1].x, 0.1);
+assert.deepEqual(ss.smooth([fs(1, 0.5, false)], 0), []);
+assert.equal(ss.segments(sm).length, 2); // the 1.7 s without a face is a gap, not a line through it
+assert.equal(ss.segments([]).length, 0);
+
+// bands: one per bit that has both ends, labelled from the end message
+const rows = [fs(10, 0.2), fs(10.5, 0.4), fs(21, 0.8), fs(21.5, 0.0, false)];
+const bs = ss.bands(
+  [{ bit: 1, start: 20, end: 30 }, { bit: 0, start: 10, end: 20 }, { bit: 2, start: 30, end: 30 }],
+  [{ bit: 0, mode: "cynic", level: 2, key: "K" }],
+  rows, 10,
+);
+assert.deepEqual(bs.map((b) => b.bit), [0, 1]); // sorted, the empty span dropped
+assert.deepEqual([bs[0].mode, bs[0].level, bs[0].key, bs[1].mode], ["cynic", 2, "K", null]);
+near(bs[0].mean, 0.3); near(bs[0].peak, 0.4); near(bs[0].x1, 10); near(bs[1].mean, 0.8);
+assert.equal(ss.bandAt(bs, 10).bit, 1);
+assert.equal(ss.bandAt(bs, 25), null);
+
+// hover finds the nearest point; axes use round numbers
+assert.equal(ss.nearest([{ x: 0, smile: 0 }, { x: 5, smile: 1 }, { x: 9, smile: 0 }], 6), 1);
+assert.equal(ss.nearest([], 6), -1);
+assert.equal(ss.clock(75), "1:15");
 const a1 = ss.axis(0, 0.42);
 assert.deepEqual([a1.lo, a1.hi, a1.ticks.length], [0, 0.5, 6]);
 const ax = ss.axis(0.43, 0.61);
@@ -72,5 +99,12 @@ assert.equal(dm[1].delta, 0);
 const learntOk = { modes: [{ mode: "a", before: 0.4, after: 0.5, bits: 1, learned: 1 }] };
 assert.equal(ss.parseEnd({ learnt: learntOk }).learnt.length, 1);
 assert.equal(ss.parseEnd({}).learnt, null);
+assert.deepEqual(ss.parseEnd({}).bits, []);
 assert.equal(ss.parseEnd({ learnt: { modes: [{ mode: "a", before: "x" }] } }).learnt, null);
+assert.deepEqual(ss.parseEnd({ bits: [{ bit: 0, mode: "cynic", level: 3, key: "W" }, { nope: 1 }] }).bits, [
+  { bit: 0, mode: "cynic", level: 3, key: "W" },
+]);
+// without the server's per-bit list the ratings come from the keys the browser saw, and carry no mode
+assert.deepEqual([...ss.ratedBits(new Map([[2, "K"], [0, "D"]]), []).map((b) => [b.bit, b.mode, b.level])], [[0, null, 0], [2, null, 2]]);
+assert.equal(ss.ratedBits(new Map([[0, "K"]]), [{ bit: 0, mode: "cynic", level: 3, key: "W" }])[0].mode, "cynic");
 console.log("end screen data ok");
