@@ -15,5 +15,5 @@ export const FACE_LIMITS = [
   "Smiling while you talk counts as a smile.",
   "A yawn reads as a smile.",
   "A hand over your mouth hides your smile.",
-  "Looking away or leaving the frame gives no reading, so keep your face in the frame, facing the screen.",
+  "Looking away reads as a straight face, and leaving the frame gives no reading, so keep your face in the frame, facing the screen.",
 ] as const;
