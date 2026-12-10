@@ -361,38 +361,7 @@ export default function Home() {
 
           <section className={styles.step}>
             <h2>
-              <span className={styles.num}>2</span> Who reacts to the jokes?
-            </h2>
-            <div className={styles.rooms}>
-              {ROOMS.map(({ value, title, body }) => (
-                <label key={value} className={setup.room === value ? styles.roomOn : styles.room}>
-                  <input type="radio" name="room" checked={setup.room === value} onChange={() => set({ room: value })} />
-                  <strong>{title}</strong>
-                  {/* Follows the Rating choice, so a whole-bits-only show doesn't promise a key after every joke. */}
-                  <span>{value === "live" && setup.rateLines === false ? "People are watching. After each bit you press one key for how the room took the whole bit." : body}</span>
-                </label>
-              ))}
-            </div>
-          </section>
-
-          <section className={styles.step}>
-            <h2>
-              <span className={styles.num}>3</span> Your name
-            </h2>
-            <input
-              className={styles.text}
-              value={setup.operator}
-              onChange={(e) => set({ operator: e.target.value })}
-              placeholder="e.g. Jane Doe"
-              aria-label="Your name"
-              required
-            />
-            <p className={styles.help}>The comic or producer running this show. Saved with the show so we know who ran it.</p>
-          </section>
-
-          <section className={styles.step}>
-            <h2>
-              <span className={styles.num}>4</span> How should the show run?
+              <span className={styles.num}>2</span> How should the show run?
             </h2>
             <fieldset className={styles.choice}>
               <legend>Show type</legend>
@@ -421,6 +390,37 @@ export default function Home() {
             </label>
           </section>
 
+          <section className={styles.step}>
+            <h2>
+              <span className={styles.num}>3</span> Who reacts to the jokes?
+            </h2>
+            <div className={styles.rooms}>
+              {ROOMS.map(({ value, title, body }) => (
+                <label key={value} className={setup.room === value ? styles.roomOn : styles.room}>
+                  <input type="radio" name="room" checked={setup.room === value} onChange={() => set({ room: value })} />
+                  <strong>{title}</strong>
+                  {/* Follows the Rating choice, so a whole-bits-only show doesn't promise a key after every joke. */}
+                  <span>{value === "live" && setup.rateLines === false ? "People are watching. After each bit you press one key for how the room took the whole bit." : body}</span>
+                </label>
+              ))}
+            </div>
+          </section>
+
+          <section className={styles.step}>
+            <h2>
+              <span className={styles.num}>4</span> Your name
+            </h2>
+            <input
+              className={styles.text}
+              value={setup.operator}
+              onChange={(e) => set({ operator: e.target.value })}
+              placeholder="e.g. Jane Doe"
+              aria-label="Your name"
+              required
+            />
+            <p className={styles.help}>The comic or producer running this show. Saved with the show so we know who ran it.</p>
+          </section>
+
           {/* Closed by default; both panels still mount, so their defaults reach the setup unopened. */}
           <details className={styles.more}>
             <summary>More options (you can skip these)</summary>
@@ -443,7 +443,7 @@ export default function Home() {
           <button type="submit" className={styles.go} disabled={!setup.operator.trim()}>
             {state === "done" ? "Start another show" : "Start the show"}
           </button>
-          {!setup.operator.trim() && <p className={styles.help}>Type your name in step 3 to start.</p>}
+          {!setup.operator.trim() && <p className={styles.help}>Type your name in step 4 to start.</p>}
         </form>
       )}
     </main>
