@@ -7,7 +7,6 @@ import { median, readoutText, summarizeBit } from "./smileReadout";
 import { parseEnd, ratedBits, type EndBit, type EndSummary, type FaceSample, type Span } from "./endCharts";
 import { startFaceCapture, type FaceDelegate, type FaceHandle, type FaceStats } from "./faceCapture";
 import type { FaceRow } from "./faceWindow";
-import { presenceState, PRESENCE_WINDOW_S, type Presence } from "./monitorBars";
 
 const WS_URL = "ws://localhost:8000/ws";
 const FLASH_MS = 700;
@@ -107,9 +106,6 @@ export function useShow() {
   const [monitor, setMonitor] = useState<{ row: FaceRow; bitMean: number | null } | null>(null);
   const [faceView, setFaceView] = useState<{ stream: MediaStream; contours: number[] } | null>(null);
   const landmarks = useRef<Float32Array | null>(null);
-  // Whether a face is being found, from the last few seconds of rows; shown while the show gets ready, in both views.
-  const [presence, setPresence] = useState<Presence>("missing");
-  const recent = useRef<{ t: number; present: boolean }[]>([]);
   const monitorOn = useRef(false);
   const faceHandle = useRef<FaceHandle | null>(null);
   const faceToken = useRef(0);
@@ -122,8 +118,6 @@ export function useShow() {
     landmarks.current = null;
     setFaceView(null);
     setMonitor(null);
-    recent.current = [];
-    setPresence("missing");
     setFaceOn(false);
     setFaceStats(null);
   }, []);
@@ -234,8 +228,6 @@ export function useShow() {
           onRow: (row) => {
             if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(row));
             if (smile.current.bit !== null) smile.current.rows.push(row);
-            recent.current = [...recent.current.filter((r) => r.t > row.t - PRESENCE_WINDOW_S), { t: row.t, present: row.present }];
-            setPresence(presenceState(recent.current.map((r) => r.present)));
             if (monitorOn.current) setMonitor({ row, bitMean: summarizeBit(smile.current.rows)?.mean ?? null });
             faceKept.current.rows.push({ t: row.t, smile: row.smile, present: row.present });
           },
@@ -500,6 +492,6 @@ export function useShow() {
   return {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
     paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary, sendView,
-    monitor, faceView, landmarks, setMonitorOn, presence,
+    monitor, faceView, landmarks, setMonitorOn,
   };
 }

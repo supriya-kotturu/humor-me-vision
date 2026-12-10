@@ -36,17 +36,3 @@ export function landmarkBox(points: ArrayLike<number>) {
 }
 
 export const bitLine = (mean: number | null) => `this bit so far: smile ${mean === null ? "no face seen" : `${formatScore(mean)} avg`}`;
-
-// Is the camera finding a face while the show gets ready? From the presence of the last 5 s of face rows, so a
-// checkpoint show isn't wasted on a face seen 7% of the time (D-145 addendum: counted shows need 90%).
-export const PRESENCE_WINDOW_S = 5;
-export type Presence = "found" | "partial" | "missing";
-export function presenceState(present: boolean[]): Presence {
-  const share = present.length ? present.filter(Boolean).length / present.length : 0;
-  return share >= 0.9 ? "found" : share >= 0.5 ? "partial" : "missing";
-}
-export const PRESENCE_TEXT: Record<Presence, string> = {
-  found: "Face found ✓",
-  partial: "Face found only part of the time: check the light and sit in the middle of the frame",
-  missing: "Face not found: check the light and sit in the middle of the frame",
-};
