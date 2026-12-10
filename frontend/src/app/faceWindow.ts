@@ -1,8 +1,37 @@
 // One processed camera frame: blendshape scores in 0..1, or no face.
-export type FaceFrame = { smile: number; squint: number; jaw: number; present: boolean };
+export type FaceFrame = {
+  smile: number; squint: number; jaw: number; present: boolean;
+  brow_down: number; frown: number; press: number; blink: number; gaze_away: number; // 0..1
+  yaw: number; pitch: number; // degrees, -90..90
+};
 
 // The `face` message the server accepts (D-145): numbers only, exactly these fields.
-export type FaceRow = { type: "face"; t: number; smile: number; squint: number; jaw: number; present: boolean };
+export type FaceRow = { type: "face"; t: number } & FaceFrame;
+
+export const NO_FACE: Omit<FaceFrame, "present"> = {
+  smile: 0, squint: 0, jaw: 0, brow_down: 0, frown: 0, press: 0, blink: 0, gaze_away: 0, yaw: 0, pitch: 0,
+};
+
+/**
+ * How far the eyes look away from straight ahead, 0..1: per eye the largest of the four look directions, then the
+ * mean of the two eyes. The max ignores which way (in/out are mirrored between eyes and camera), so no sign to get wrong.
+ */
+export function gazeAway(score: (name: string) => number): number {
+  const eye = (side: string) => Math.max(...["Out", "In", "Up", "Down"].map((d) => score(`eyeLook${d}${side}`)));
+  return (eye("Left") + eye("Right")) / 2;
+}
+
+/**
+ * Head yaw and pitch in degrees from MediaPipe's 4x4 facial transformation matrix (column-major, so R[r][c] =
+ * m[c*4+r]). With R = Ry(yaw) * Rx(pitch): R[0][2] = sin(yaw)cos(pitch), R[2][2] = cos(yaw)cos(pitch), R[1][2] =
+ * -sin(pitch). Hence yaw = atan2(R02, R22), pitch = atan2(-R12, hypot(R02, R22)); both ignore any uniform scale.
+ * Signs follow the camera's frame and are not checked against a live head (D-146).
+ */
+export function headPose(m: ArrayLike<number>): { yaw: number; pitch: number } {
+  const r02 = m[8], r12 = m[9], r22 = m[10];
+  const deg = (rad: number) => Math.min(90, Math.max(-90, (rad * 180) / Math.PI));
+  return { yaw: deg(Math.atan2(r02, r22)), pitch: deg(Math.atan2(-r12, Math.hypot(r02, r22))) };
+}
 
 export type StampedFrame = { capturedAt: number; frame: FaceFrame };
 
@@ -31,14 +60,23 @@ export function summarizeWindow(frames: FaceFrame[], startMs: number, endMs: num
   if (frames.length === 0) return null;
   const seen = frames.filter((f) => f.present);
   const t = (startMs + endMs) / 2000;
-  if (seen.length * 2 < frames.length) return { type: "face", t, smile: 0, squint: 0, jaw: 0, present: false };
+  if (seen.length * 2 < frames.length) return { type: "face", t, ...NO_FACE, present: false };
   const mean = (pick: (f: FaceFrame) => number) => clamp(seen.reduce((sum, f) => sum + pick(f), 0) / seen.length);
+  const angle = (pick: (f: FaceFrame) => number) =>
+    Math.min(90, Math.max(-90, seen.reduce((sum, f) => sum + pick(f), 0) / seen.length));
   return {
     type: "face",
     t,
     smile: mean((f) => f.smile),
     squint: mean((f) => f.squint),
     jaw: mean((f) => f.jaw),
+    brow_down: mean((f) => f.brow_down),
+    frown: mean((f) => f.frown),
+    press: mean((f) => f.press),
+    blink: mean((f) => f.blink),
+    gaze_away: mean((f) => f.gaze_away),
+    yaw: angle((f) => f.yaw),
+    pitch: angle((f) => f.pitch),
     present: true,
   };
 }

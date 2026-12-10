@@ -1,5 +1,5 @@
 import { FaceLandmarker, FilesetResolver } from "@mediapipe/tasks-vision";
-import type { FaceFrame } from "./faceWindow";
+import { gazeAway, headPose, NO_FACE, type FaceFrame } from "./faceWindow";
 
 export type WorkerIn =
   | { type: "init"; model: string; wasm: string; delegate: "CPU" | "GPU" }
@@ -17,10 +17,17 @@ const ctx = self as unknown as {
 };
 let landmarker: FaceLandmarker | null = null;
 
-function toFrame(categories: { categoryName: string; score: number }[] | undefined): FaceFrame {
-  if (!categories) return { smile: 0, squint: 0, jaw: 0, present: false };
+function toFrame(categories: { categoryName: string; score: number }[] | undefined, matrix?: ArrayLike<number>): FaceFrame {
+  if (!categories) return { ...NO_FACE, present: false };
   const score = (name: string) => categories.find((c) => c.categoryName === name)?.score ?? 0;
+  const pair = (name: string) => (score(`${name}Left`) + score(`${name}Right`)) / 2;
   return {
+    ...(matrix ? headPose(matrix) : { yaw: 0, pitch: 0 }),
+    brow_down: pair("browDown"),
+    frown: pair("mouthFrown"),
+    press: pair("mouthPress"),
+    blink: pair("eyeBlink"),
+    gaze_away: gazeAway(score),
     smile: (score("mouthSmileLeft") + score("mouthSmileRight")) / 2,
     // eyeSquint, not cheekSquint: MediaPipe's cheekSquint stayed under 1e-5 for a whole live show (D-145 addendum).
     squint: (score("eyeSquintLeft") + score("eyeSquintRight")) / 2,
@@ -38,6 +45,7 @@ ctx.onmessage = async ({ data }) => {
         baseOptions: { modelAssetPath: data.model, delegate: data.delegate },
         runningMode: "VIDEO",
         outputFaceBlendshapes: true,
+        outputFacialTransformationMatrixes: true,
         numFaces: 1,
       });
       ctx.postMessage({ type: "ready" });
@@ -53,7 +61,7 @@ ctx.onmessage = async ({ data }) => {
     ctx.postMessage({
       type: "result",
       capturedAt: data.capturedAt,
-      frame: toFrame(result.faceBlendshapes[0]?.categories),
+      frame: toFrame(result.faceBlendshapes[0]?.categories, result.facialTransformationMatrixes[0]?.data),
       ms: performance.now() - began,
     });
   } catch (error) {

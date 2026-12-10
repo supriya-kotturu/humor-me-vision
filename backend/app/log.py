@@ -245,10 +245,13 @@ def validate(record: dict) -> None:
         eye = [k for k in ("squint", "cheek") if k in record]
         if len(eye) != 1:
             raise ValueError("face needs exactly one of squint (or the legacy cheek)")
-        for key, top in (("t", FACE_T_MAX), ("smile", 1), (eye[0], 1), ("jaw", 1)):
-            if not _is_number(record[key]) or not 0 <= record[key] <= top:
+        # brow_down..pitch are optional (D-146): logs from before them still validate.
+        v2 = [(k, 0, 1) for k in ("brow_down", "frown", "press", "blink", "gaze_away") if k in record]
+        v2 += [(k, -90, 90) for k in ("yaw", "pitch") if k in record]
+        for key, low, top in [("t", 0, FACE_T_MAX), ("smile", 0, 1), (eye[0], 0, 1), ("jaw", 0, 1), *v2]:
+            if not _is_number(record[key]) or not low <= record[key] <= top:
                 raise ValueError(f"face.{key} must be a number in range, got {record[key]!r}")
-        if not record["present"] and (record["smile"] or record[eye[0]] or record["jaw"]):
+        if not record["present"] and any(record[k] for k in ("smile", eye[0], "jaw", *(k for k, _, _ in v2))):
             raise ValueError("face features must be 0 when present is false")
     if event == "rating" and not (_is_int(record["value"]) and 1 <= record["value"] <= 5):
         raise ValueError(f"rating.value must be 1-5, got {record['value']!r}")
