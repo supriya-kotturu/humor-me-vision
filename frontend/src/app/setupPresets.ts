@@ -9,3 +9,11 @@ export const PRESETS: Record<Preset, PresetSetup> = {
 };
 
 export const DEFAULT_PRESET: Preset = "face";
+
+// What the face check (Exp 54, D-146) found the camera gets wrong, shown before a Face reward show so the viewer knows.
+export const FACE_LIMITS = [
+  "Smiling while you talk counts as a smile.",
+  "A yawn reads as a smile.",
+  "A hand over your mouth hides your smile.",
+  "Looking away or leaving the frame gives no reading, so keep your face in the frame, facing the screen.",
+] as const;

@@ -12,7 +12,7 @@ import { PRESENCE_TEXT } from "./monitorBars";
 import ShowSummary from "./ShowSummary";
 import RoomStrip from "./RoomStrip";
 import WriterPicker from "./WriterPicker";
-import { DEFAULT_PRESET, PRESETS, type Preset } from "./setupPresets";
+import { DEFAULT_PRESET, FACE_LIMITS, PRESETS, type Preset } from "./setupPresets";
 import styles from "./page.module.css";
 
 // [value the backend expects, what a first-time operator reads]
@@ -406,6 +406,16 @@ export default function Home() {
                   : "Face reward: the camera reads your smile and you rate whole bits only."
                 : "Classic: press a key after every line."}
             </p>
+            {preset === "face" && (
+              <div className={styles.limits}>
+                <p>What the camera can&apos;t tell apart:</p>
+                <ul>
+                  {FACE_LIMITS.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {faceStale && <p className={styles.help}>The camera was turned off after the last show. Click Face reward again to turn it on.</p>}
 
             <label className={styles.consent}>

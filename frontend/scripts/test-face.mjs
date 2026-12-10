@@ -168,3 +168,8 @@ assert.equal(fm.presenceState([...Array(8).fill(true), false, false]), "partial"
 assert.equal(fm.presenceState([true, false]), "partial"); // exactly 50%
 assert.equal(fm.presenceState([true, false, false]), "missing");
 console.log("face presence ok");
+
+const sp2 = await import("../src/app/setupPresets.ts");
+assert.equal(sp2.FACE_LIMITS.length, 4);
+assert.ok(sp2.FACE_LIMITS.some((l) => /talk/.test(l)), "the talking limit (Exp 54 bar b) is stated");
+console.log("face limits ok");
