@@ -57,7 +57,8 @@ not use the face and is off by default, because seeing styles next to ratings co
 
 Turn on the Lines switch and a panel shows your mirrored camera with the face outline drawn on it, a bar for each score and
 how long the model takes. It is only for testing: the picture stays in your tab and nothing in it is sent or logged. Seeing
-yourself changes your face, so keep Lines off in shows that count.
+yourself changes your face, so keep Lines off in shows that count. While a show gets ready, the screen also says whether a
+face is found (in both views, presence only), so you can fix the light before the first line.
 
 ## Why only the browser
 

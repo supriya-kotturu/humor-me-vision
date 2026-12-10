@@ -8,6 +8,7 @@ import Waveform from "./Waveform";
 import TonightPanel from "./TonightPanel";
 import Lyrics from "./Lyrics";
 import FaceMonitor from "./FaceMonitor";
+import { PRESENCE_TEXT } from "./monitorBars";
 import ShowSummary from "./ShowSummary";
 import RoomStrip from "./RoomStrip";
 import WriterPicker from "./WriterPicker";
@@ -40,7 +41,7 @@ export default function Home() {
   const {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
     paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary, sendView,
-    monitor, faceView, landmarks, setMonitorOn,
+    monitor, faceView, landmarks, setMonitorOn, presence,
   } = useShow();
   const [setup, setSetup] = useState<ShowSetup>({
     venue: "bar",
@@ -248,6 +249,12 @@ export default function Home() {
             {status}
           </p>
         )
+      )}
+      {state === "connecting" && faceOn && (
+        // Presence only, never the score, so it is safe in the audience view too.
+        <p className={presence === "found" ? styles.presenceOk : styles.presenceWarn} role="status">
+          {PRESENCE_TEXT[presence]}
+        </p>
       )}
       {notice && (
         <p className={styles.notice} role="alert">
