@@ -5,7 +5,9 @@ import type { ReactionKey, Room } from "./reactionKeys";
 import { startRecorder } from "./recorder";
 import { median, readoutText, summarizeBit } from "./smileReadout";
 import { parseEnd, ratedBits, type EndBit, type EndSummary, type FaceSample, type Span } from "./endCharts";
-import { startFaceCapture, type FaceDelegate, type FaceStats } from "./faceCapture";
+import { startFaceCapture, type FaceDelegate, type FaceHandle, type FaceStats } from "./faceCapture";
+import type { FaceRow } from "./faceWindow";
+import { presenceState, PRESENCE_WINDOW_S, type Presence } from "./monitorBars";
 
 const WS_URL = "ws://localhost:8000/ws";
 const FLASH_MS = 700;
@@ -100,12 +102,28 @@ export function useShow() {
 
   const micToken = useRef(0);
   const stopFaceRef = useRef<(() => void) | null>(null);
+  // Debug view's face monitor (D-146 addendum): the latest row and the bit's running smile, the landmarks to draw and the
+  // camera stream to show. All stay in this tab; nothing here is sent, logged or stored.
+  const [monitor, setMonitor] = useState<{ row: FaceRow; bitMean: number | null } | null>(null);
+  const [faceView, setFaceView] = useState<{ stream: MediaStream; contours: number[] } | null>(null);
+  const landmarks = useRef<Float32Array | null>(null);
+  // Whether a face is being found, from the last few seconds of rows; shown while the show gets ready, in both views.
+  const [presence, setPresence] = useState<Presence>("missing");
+  const recent = useRef<{ t: number; present: boolean }[]>([]);
+  const monitorOn = useRef(false);
+  const faceHandle = useRef<FaceHandle | null>(null);
   const faceToken = useRef(0);
 
   const stopFace = useCallback(() => {
     faceToken.current++; // a camera still opening must stop as soon as it opens
     stopFaceRef.current?.();
     stopFaceRef.current = null;
+    faceHandle.current = null;
+    landmarks.current = null;
+    setFaceView(null);
+    setMonitor(null);
+    recent.current = [];
+    setPresence("missing");
     setFaceOn(false);
     setFaceStats(null);
   }, []);
@@ -136,6 +154,15 @@ export function useShow() {
   const sendView = useCallback((lines: boolean) => {
     const socket = socketRef.current;
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "view", lines }));
+  }, []);
+
+  const setMonitorOn = useCallback((on: boolean) => {
+    monitorOn.current = on;
+    faceHandle.current?.setLandmarks(on);
+    if (!on) {
+      landmarks.current = null;
+      setMonitor(null);
+    }
   }, []);
 
   const closeWindow = useCallback(() => {
@@ -207,13 +234,21 @@ export function useShow() {
           onRow: (row) => {
             if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(row));
             if (smile.current.bit !== null) smile.current.rows.push(row);
+            recent.current = [...recent.current.filter((r) => r.t > row.t - PRESENCE_WINDOW_S), { t: row.t, present: row.present }];
+            setPresence(presenceState(recent.current.map((r) => r.present)));
+            if (monitorOn.current) setMonitor({ row, bitMean: summarizeBit(smile.current.rows)?.mean ?? null });
             faceKept.current.rows.push({ t: row.t, smile: row.smile, present: row.present });
           },
           onStats: setFaceStats,
+          onLandmarks: (points) => (landmarks.current = points),
           onError: (error) => {
             if (token !== faceToken.current) return;
             reportFace("stopped", error);
             stopFaceRef.current = null;
+            faceHandle.current = null;
+            landmarks.current = null;
+            setFaceView(null);
+            setMonitor(null);
             setFaceOn(false);
             setFaceError(`Face reading stopped (${why(error)}). No face rows from here on.`);
           },
@@ -222,6 +257,9 @@ export function useShow() {
             const live = socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING;
             if (token === faceToken.current && live) {
               stopFaceRef.current = stop;
+              faceHandle.current = stop;
+              stop.setLandmarks(monitorOn.current);
+              setFaceView({ stream: stop.stream, contours: stop.contours });
               setFaceOn(true);
             } else stop();
           },
@@ -462,5 +500,6 @@ export function useShow() {
   return {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
     paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary, sendView,
+    monitor, faceView, landmarks, setMonitorOn, presence,
   };
 }
