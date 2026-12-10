@@ -27,6 +27,17 @@ and `gaze_away` (all 0 to 1), plus head `yaw` and `pitch` in degrees. They are o
 They are logged, not used in the reward: Exp 54 checks whether they predict yawn, annoyed or bored, and whether a slight
 smile still beats neutral while talking stays low.
 
+## What the face check found (Exp 54)
+
+The operator held 14 faces for 5 s each, twice, in two runs. Run 1 had a flaw (the talking sentence was a joke), so run 2 is the
+one to trust. A slight smile read above the neutral face in 75% and 90% of windows (bar: 90%). Talking read above it in 31% and 56%
+(bar: at most 10%), so the smile bars are not met. Head turns read cleanly: your left is +yaw, up is -pitch. Other faces: a yawn looks
+like a smile, a hand over the mouth hides one, annoyed shows only the brows, bored looks neutral, and big smile and laugh read alike.
+
+We kept smile as built. Smiling while talking reads as a smile, and that is a known limit. In the 4 counted shows the jaw moves in at
+most 3% of smiling rows, so it barely touches Exp 53's data. If it ever matters, a jaw-movement gate is the fallback; it was chosen
+after seeing the data and costs about a quarter of laugh windows. Why: [D-146](../agent/decisions-detail.md#d-146).
+
 ## Where the smile score comes from
 
 With "Show my smile after I rate" ticked, a line under the rating prompt reads, for example,
