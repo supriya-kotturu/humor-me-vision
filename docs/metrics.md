@@ -1382,3 +1382,20 @@ bit share features, so five per-line updates are the same evidence counted five 
 director's starting guess. Depends on `audience.yaml` `dynamics.noise`, `fatigue` and the `base` gaps, none varied.
 
 How to run it: `python -m sim.evaluate_reward_unit` (about 2 minutes, 4 workers).
+
+## Can a slight smile be told from talking? The guided face check (Exp 54)
+
+Two runs of the guided check (14 faces, 5 s each, 2 rounds, first second dropped). The line is neutral's 95th percentile of
+smile in the same run. Run 1 had a page flaw (the talking sentence was a joke), so run 2 is the one to trust. Per round is the
+honest spread; the CI is a block bootstrap over 1 s blocks.
+
+| Run | Neutral line | (a) slight smile above it (bar at least 90%) | (b) talking above it (bar at most 10%) |
+|---|---|---|---|
+| 1 | 0.0772 | 75% (rounds 40%, 100%; CI 48% to 96%): fails | 31% (rounds 15%, 60%; CI 11% to 52%): fails |
+| 2 | 0.0117 | 90% (rounds 100%, 80%; CI 70% to 100%): passes, exactly at the bar | 56% (rounds 88%, 20%; CI 29% to 80%): fails |
+
+Head pose, median minus neutral in degrees: yaw left +21.1 / +23.2, right -37.0 / -26.7; pitch up -28.7 / -25.1, down +18.0 / +17.3 (run 1 / run 2). All pass; your left is +yaw, up is -pitch.
+
+**Reading.** The smile bars are not met: talking reads as a smile. Smile is kept as built, because in the 4 counted shows the jaw moves in at most 3% of smiling rows (D-146 addendum). Post hoc, chosen after seeing the data: a jaw-movement gate gives run 2 slight smile 90%, talking 1%, laugh 74%.
+
+How to run it: `python -m sim.face_check --record` (needs the local logs in `data/face-checks/` and `data/sessions/`).
