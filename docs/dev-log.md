@@ -341,6 +341,12 @@ Later, during the 90k extension run:
 - **Determinism checks** (`md5sum` of outputs) made refactors safe.
 - **Don't print transcript text in tooling output**: masked shapes and counts were enough to debug most issues.
 
+## 2026-12-09 · Exp 54 face check: the talking cue's sentence was a joke
+- **Symptom:** on the first face check (`779530b775ff`), 60% of round-2 talking windows had a smile score above neutral's line (the bar is at most 10%). Smiles of 0.4 to 0.7 appeared mid-sentence. Round-1 slight smile, the very first cue, faded to 0 after 2 s, so only 40% of its windows cleared the line.
+- **Cause:** the sentence to read aloud was "The quick brown robot walked into a bar…", which is a joke setup, so reading it made you smile. The first scored cue was also the one where the pace was learnt. Neither was a detector or timing fault: in every hold the smile score starts moving about 0.5 s after the countdown starts.
+- **Caught by:** a smile time course per hold, before the run was read as a negative result.
+- **Fix:** a plain sentence, one unscored practice cue first, "Relax your face." before each cue and "Hold it until the countdown ends" during it (`frontend/src/app/faceCheck.ts`). A test now keeps joke words out of the sentence. The first run stays as Exp 54's run 1, failed; the re-run is run 2, against the same bars.
+
 ## 2026-12-02 · Exp 47: `review` looked in the wrong run folder; cold writers failed the GPU check
 
 - **Symptom 1:** building the B-vs-S2 vote, `versus_records` said "run first" although the bits existed. **Cause:** `run_dir` defaults its slot seed to Exp 33's (`exp32`); Exp 47 writes with `exp47`, and `main()`'s `review` called `run_dir(exp=exp, ...)` without the seed, so `review --exp 47` would have refused too. **Caught by:** a dry run before the user voted. **Fix:** pass `seed=exp.slot_seed` in both calls.

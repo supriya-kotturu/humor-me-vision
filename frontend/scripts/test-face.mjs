@@ -169,6 +169,25 @@ assert.equal(fm.presenceState([true, false]), "partial"); // exactly 50%
 assert.equal(fm.presenceState([true, false, false]), "missing");
 console.log("face presence ok");
 
+const fc = await import("../src/app/faceCheck.ts");
+const names = fc.CUES.map((c) => c.cue);
+assert.equal(names.length, 14);
+const p1 = fc.plan(7, 2);
+assert.deepEqual(p1, fc.plan(7, 2)); // same seed, same order
+assert.equal(p1.length, 28);
+for (const round of [1, 2]) {
+  assert.deepEqual(p1.filter((s) => s.round === round).map((s) => s.cue).sort(), [...names].sort());
+}
+assert.notDeepEqual(p1.map((s) => s.cue), fc.plan(8, 2).map((s) => s.cue));
+const spans = p1.slice(0, 2).map((s, i) => ({ ...s, t0: i, t1: i + 5 }));
+const payload = fc.buildPayload(7, "CPU", spans, [{ type: "face", t: 1 }]);
+assert.deepEqual(Object.keys(payload), ["check", "cues", "rows"]);
+assert.deepEqual(Object.keys(payload.check), ["version", "hold_s", "drop_s", "rounds", "seed", "delegate"]);
+assert.deepEqual(Object.keys(payload.cues[0]), ["cue", "round", "t0", "t1"]);
+assert.equal(payload.rows[0].type, "face");
+assert.doesNotMatch(fc.SENTENCE, /joke|robot|funny|bar\b|laugh/i); // the talking cue must not invite a smile
+assert.ok(!names.includes("practice")); // the practice cue is never scored or sent
+console.log("face check ok");
 const sp2 = await import("../src/app/setupPresets.ts");
 assert.equal(sp2.FACE_LIMITS.length, 4);
 assert.ok(sp2.FACE_LIMITS.some((l) => /talk/.test(l)), "the talking limit (Exp 54 bar b) is stated");

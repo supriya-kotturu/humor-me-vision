@@ -89,3 +89,7 @@ being watched changes behaviour, so the test shows hide the line keys and ask on
   shows, since the demo is about that long, and compare with the operator re-rating 15 bits a day later.
 
 Why and what was rejected: [D-145](../agent/decisions-detail.md#d-145).
+
+## The guided face check (Exp 54)
+
+The check page holds 14 cues for 5 s each, twice, and posts the numbers once to `POST /face-check`; the backend logs them under `data/face-checks/`. Why: [D-146 addendum](../agent/decisions-detail.md#d-146).
