@@ -48,11 +48,11 @@ export type ShowSetup = {
   faceDelegate?: FaceDelegate;
   // Ask for a key after every line (default). Off: only the whole-bit rating, so the face is a natural reaction (D-145).
   rateLines?: boolean;
-  // After the bit rating is pressed, show how much the operator smiled during the bit (D-145 addendum). Off by default:
-  // seeing it may change how they rate. Needs `face`.
+  // After the bit rating is pressed, show how much the operator smiled during the bit (D-145 addendum). The setup form
+  // ticks it with `face`; seeing it may change how they rate. Needs `face`.
   smileReadout?: boolean;
-  // Ask the server to name each bit's mode and what the robot learnt in the end message (off by default: the operator
-  // rates blind, and seeing modes after shows could teach them to rate by style).
+  // Ask the server to name each bit's mode and what the robot learnt in the end message. On in every setup preset; the
+  // modes stay hidden during a show either way.
   showLearnt?: boolean;
   // The joke writer the operator picked (D-127); left out when the backend offers no choice.
   writer?: string;

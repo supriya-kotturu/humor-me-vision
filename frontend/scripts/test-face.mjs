@@ -108,3 +108,16 @@ assert.deepEqual(ss.parseEnd({ bits: [{ bit: 0, mode: "cynic", level: 3, key: "W
 assert.deepEqual([...ss.ratedBits(new Map([[2, "K"], [0, "D"]]), []).map((b) => [b.bit, b.mode, b.level])], [[0, null, 0], [2, null, 2]]);
 assert.equal(ss.ratedBits(new Map([[0, "K"]]), [{ bit: 0, mode: "cynic", level: 3, key: "W" }])[0].mode, "cynic");
 console.log("end screen data ok");
+
+// setup presets: a preset sets the four toggles, any hand edit is custom, ticking the face ticks its readout
+const sp = await import("../src/app/setupPresets.ts");
+assert.deepEqual(sp.presetToggles("face"), { face: true, smileReadout: true, rateLines: false, showLearnt: true });
+assert.deepEqual(sp.presetToggles("classic"), { face: false, smileReadout: false, rateLines: true, showLearnt: true });
+assert.deepEqual(sp.presetToggles("custom"), {});
+assert.equal(sp.PRESETS.classic.showLearnt && sp.PRESETS.face.showLearnt, true); // learnt is on in every preset
+assert.equal(sp.DEFAULT_PRESET, "face");
+assert.deepEqual(sp.editToggle({ rateLines: true }), { preset: "custom", patch: { rateLines: true } });
+assert.deepEqual(sp.editToggle({ face: true }), { preset: "custom", patch: { face: true, smileReadout: true } });
+assert.deepEqual(sp.editToggle({ face: false }).patch, { face: false, smileReadout: false });
+assert.deepEqual(sp.editToggle({ smileReadout: false }).patch, { smileReadout: false }); // untickable after the face tick
+console.log("setup presets ok");

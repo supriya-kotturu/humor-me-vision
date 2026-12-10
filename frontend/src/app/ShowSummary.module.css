@@ -4,7 +4,7 @@
    (the wave's #5aa9ff is too bright for the dark band). Only the grey's chroma check fails, as expected. */
 .root {
   --surface: var(--background);
-  --series-1: #1f6fe0;
+  --series-1: var(--data);
   --neutral: #6b6b6b;
   --ink-2: #5a5568;
   --grid: rgba(23, 20, 31, 0.12);
@@ -19,7 +19,7 @@
 
 @media (prefers-color-scheme: dark) {
   .root {
-    --series-1: #4d9bf5;
+    --series-1: var(--data);
     --neutral: #777777;
     --ink-2: #a6a0b8;
     --grid: rgba(236, 231, 248, 0.14);

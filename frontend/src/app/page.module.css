@@ -580,7 +580,7 @@
   min-height: 1.4em;
   margin: 0;
   font-size: 0.85rem;
-  opacity: 0.8;
+  color: var(--data-text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -590,4 +590,29 @@
   left: 20px;
   font-size: 0.8rem;
   opacity: 0.8;
+}
+
+/* The camera indicator is data, not an error: same blue as the smile readout and the charts. */
+.cameraOn {
+  color: var(--data-text);
+  opacity: 1;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border: 0;
+}
+
+.group legend {
+  margin-bottom: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  opacity: 0.75;
+}
+
+.indent {
+  margin-left: 24px;
 }

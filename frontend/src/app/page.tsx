@@ -10,12 +10,15 @@ import Lyrics from "./Lyrics";
 import ShowSummary from "./ShowSummary";
 import RoomStrip from "./RoomStrip";
 import WriterPicker from "./WriterPicker";
+import { DEFAULT_PRESET, PRESETS, editToggle, presetToggles, type Preset, type Toggles } from "./setupPresets";
 import styles from "./page.module.css";
 
 // [value the backend expects, what a first-time operator reads]
 const VENUES: [string, string][] = [["bar", "Bar"], ["company_event", "Work event"], ["showcase", "Comedy showcase"]];
 const ENERGIES: [string, string][] = [["low", "Quiet"], ["normal", "Normal"], ["high", "Lively"]];
 const AGES: [string, string][] = [["teens", "Teens"], ["young_adults", "Young adults"], ["mixed", "Mixed ages"]];
+
+const PRESET_CHOICES: [Preset, string][] = [["classic", "Classic"], ["face", "Face reward"], ["custom", "Custom"]];
 
 const label = (options: [string, string][], value: string) => options.find(([v]) => v === value)?.[1] ?? value;
 
@@ -44,11 +47,12 @@ export default function Home() {
     operator: "",
     room: "sim",
     consent: false,
-    face: false,
     faceDelegate: "CPU",
-    rateLines: true,
+    ...PRESETS[DEFAULT_PRESET],
     debug: false,
   });
+  // Survives launch()'s reset of face, so one click on it re-arms the show's settings.
+  const [preset, setPreset] = useState<Preset>(DEFAULT_PRESET);
   const [debug, setDebug] = useState(false); // the show screen's own toggle, seeded from the setup form
   const [confirming, setConfirming] = useState(false);
   const busy = state === "connecting" || state === "speaking";
@@ -104,6 +108,16 @@ export default function Home() {
   };
 
   const set = (patch: Partial<ShowSetup>) => setSetup((s) => ({ ...s, ...patch }));
+  const pick = (next: Preset) => {
+    setPreset(next);
+    set(presetToggles(next));
+  };
+  const toggle = (patch: Partial<Toggles>) => {
+    const edit = editToggle(patch);
+    setPreset(edit.preset);
+    set(edit.patch);
+  };
+  const faceStale = preset === "face" && !setup.face; // launch() cleared the camera but kept the preset
 
   // A row of buttons rather than a dropdown, so every option is visible at once.
   const choice = (name: "venue" | "energy" | "age", text: string, options: [string, string][]) => (
@@ -174,7 +188,7 @@ export default function Home() {
         </button>
       )}
       {busy && faceOn && (
-        <p className={styles.camera} role="status">
+        <p className={`${styles.camera} ${styles.cameraOn}`} role="status">
           camera on
           {debug &&
             faceStats &&
@@ -354,37 +368,86 @@ export default function Home() {
               required
             />
             <p className={styles.help}>The comic or producer running this show. Saved with the show so we know who ran it.</p>
-            <label className={styles.consent}>
-              <input type="checkbox" checked={setup.consent} onChange={(e) => set({ consent: e.target.checked })} />
-              Record the audience&apos;s sound. Tick only if they were told and said yes.
-            </label>
-            <label className={styles.consent}>
-              <input type="checkbox" checked={!!setup.face} onChange={(e) => set({ face: e.target.checked })} />
-              Read my face for the reward: numbers only, no image leaves this browser.
-            </label>
-            <label className={styles.consent}>
-              <input type="checkbox" checked={setup.rateLines !== false} onChange={(e) => set({ rateLines: e.target.checked })} />
-              Rate every line (off: rate only whole bits, for face-reward shows).
-            </label>
-            <label className={styles.consent}>
-              <input
-                type="checkbox"
-                disabled={!setup.face}
-                checked={!!setup.face && !!setup.smileReadout}
-                onChange={(e) => set({ smileReadout: e.target.checked })}
-              />
-              Show my smile after I rate (testing; may change how you rate).
-            </label>
-            <label className={styles.consent}>
-              <input type="checkbox" checked={!!setup.showLearnt} onChange={(e) => set({ showLearnt: e.target.checked })} />
-              Show what the robot learnt after the show (shows which style each bit was).
-            </label>
           </section>
 
-          <label className={styles.consent}>
-            <input type="checkbox" checked={!!setup.debug} onChange={(e) => set({ debug: e.target.checked })} />
-            Show the lines (debug). Leave off for an audience: reading a joke spoils it, they should only hear it.
-          </label>
+          <section className={styles.step}>
+            <h2>
+              <span className={styles.num}>4</span> How should the show run?
+            </h2>
+            <fieldset className={styles.choice}>
+              <legend>Show type</legend>
+              <div className={styles.chips}>
+                {PRESET_CHOICES.map(([value, shown]) => (
+                  <label key={value} className={preset === value ? styles.chipOn : styles.chip}>
+                    {/* onClick, not onChange: a click on the chosen preset re-applies it. */}
+                    <input type="radio" name="preset" checked={preset === value} onChange={() => {}} onClick={() => pick(value)} />
+                    {shown}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <p className={styles.help}>
+              {preset === "face"
+                ? "Face reward: the camera reads your smile, you rate whole bits only, and you see your smile after each rating."
+                : preset === "classic"
+                  ? "Classic: press a key after every line."
+                  : "Custom: your own mix of the settings below."}
+            </p>
+            {faceStale && <p className={styles.help}>The camera was turned off after the last show. Click Face reward again to turn it on.</p>}
+
+            <fieldset className={styles.group}>
+              <legend>Face (testing)</legend>
+              <label className={styles.consent}>
+                <input type="checkbox" checked={!!setup.face} onChange={(e) => toggle({ face: e.target.checked })} />
+                Read my face for the reward: numbers only, no image leaves this browser.
+              </label>
+              <label className={`${styles.consent} ${styles.indent}`}>
+                <input
+                  type="checkbox"
+                  disabled={!setup.face}
+                  checked={!!setup.face && !!setup.smileReadout}
+                  onChange={(e) => toggle({ smileReadout: e.target.checked })}
+                />
+                Show my smile after each rating (may change how you rate).
+              </label>
+            </fieldset>
+
+            <fieldset className={styles.group}>
+              <legend>Rating</legend>
+              <label className={styles.consent}>
+                <input type="radio" name="rateLines" checked={setup.rateLines === false} onChange={() => toggle({ rateLines: false })} />
+                Whole bits only (the face is a natural reaction)
+              </label>
+              <label className={styles.consent}>
+                <input type="radio" name="rateLines" checked={setup.rateLines !== false} onChange={() => toggle({ rateLines: true })} />
+                Every line too
+              </label>
+            </fieldset>
+
+            <fieldset className={styles.group}>
+              <legend>After the show</legend>
+              <label className={styles.consent}>
+                <input type="checkbox" checked={!!setup.showLearnt} onChange={(e) => toggle({ showLearnt: e.target.checked })} />
+                Show what the robot learnt (shows which style each bit was).
+              </label>
+            </fieldset>
+
+            <fieldset className={styles.group}>
+              <legend>Privacy</legend>
+              <label className={styles.consent}>
+                <input type="checkbox" checked={setup.consent} onChange={(e) => set({ consent: e.target.checked })} />
+                Record the audience&apos;s sound. Tick only if they were told and said yes.
+              </label>
+            </fieldset>
+
+            <fieldset className={styles.group}>
+              <legend>Operator</legend>
+              <label className={styles.consent}>
+                <input type="checkbox" checked={!!setup.debug} onChange={(e) => set({ debug: e.target.checked })} />
+                Show the lines (debug). Leave off for an audience: reading a joke spoils it.
+              </label>
+            </fieldset>
+          </section>
 
           {/* Closed by default; both panels still mount, so their defaults reach the setup unopened. */}
           <details className={styles.more}>
