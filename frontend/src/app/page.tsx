@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useShow, type ShowSetup, type ShowState } from "./useShow";
 import { READOUT_SOURCE } from "./smileReadout";
@@ -460,6 +461,7 @@ export default function Home() {
           <button type="submit" className={styles.go} disabled={!setup.operator.trim()}>
             {state === "done" ? "Start another show" : "Start the show"}
           </button>
+          <Link href="/face-check" className={styles.help}>Face check (Exp 54)</Link>
           {!setup.operator.trim() && <p className={styles.help}>Type your name in step 4 to start.</p>}
         </form>
       )}

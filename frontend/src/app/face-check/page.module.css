@@ -1,0 +1,16 @@
+.page { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 32px 16px; text-align: center; }
+.intro { max-width: 36rem; display: flex; flex-direction: column; gap: 10px; }
+.intro p { opacity: 0.85; }
+.row { display: flex; gap: 12px; align-items: center; justify-content: center; }
+.button { padding: 12px 24px; border: 2px solid var(--accent); border-radius: 8px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700; cursor: pointer; }
+.button:disabled { opacity: 0.45; cursor: default; }
+.secondary { background: transparent; color: var(--foreground); border-color: var(--border-dim); }
+.preview { width: 240px; height: 180px; border: 2px solid var(--border-dim); border-radius: 8px; overflow: hidden; transform: scaleX(-1); }
+.preview video { width: 100%; height: 100%; object-fit: cover; }
+.progress { opacity: 0.75; font-size: 0.9rem; }
+.next { opacity: 0.7; }
+.cue { font-size: clamp(1.4rem, 4vw, 2.4rem); font-weight: 700; max-width: 40rem; }
+.count { font-size: 4rem; font-weight: 700; color: var(--data-text); }
+.hint { color: var(--placeholder); font-size: 0.9rem; min-height: 1.2em; }
+.error { max-width: 36rem; padding: 12px 16px; border: 2px solid var(--accent); border-radius: 8px; font-weight: 700; }
+.back { color: var(--accent); font-size: 0.9rem; }

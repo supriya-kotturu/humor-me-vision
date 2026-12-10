@@ -160,3 +160,21 @@ assert.deepEqual(fm.landmarkBox([0.2, 0.3, 0.6, 0.1, 0.4, 0.9]), { x0: 0.2, y0: 
 assert.equal(fm.bitLine(0.456), "this bit so far: smile 0.46 avg");
 assert.equal(fm.bitLine(null), "this bit so far: smile no face seen");
 console.log("face monitor ok");
+
+const fc = await import("../src/app/faceCheck.ts");
+const names = fc.CUES.map((c) => c.cue);
+assert.equal(names.length, 14);
+const p1 = fc.plan(7, 2);
+assert.deepEqual(p1, fc.plan(7, 2)); // same seed, same order
+assert.equal(p1.length, 28);
+for (const round of [1, 2]) {
+  assert.deepEqual(p1.filter((s) => s.round === round).map((s) => s.cue).sort(), [...names].sort());
+}
+assert.notDeepEqual(p1.map((s) => s.cue), fc.plan(8, 2).map((s) => s.cue));
+const spans = p1.slice(0, 2).map((s, i) => ({ ...s, t0: i, t1: i + 5 }));
+const payload = fc.buildPayload(7, "CPU", spans, [{ type: "face", t: 1 }]);
+assert.deepEqual(Object.keys(payload), ["check", "cues", "rows"]);
+assert.deepEqual(Object.keys(payload.check), ["version", "hold_s", "drop_s", "rounds", "seed", "delegate"]);
+assert.deepEqual(Object.keys(payload.cues[0]), ["cue", "round", "t0", "t1"]);
+assert.equal(payload.rows[0].type, "face");
+console.log("face check ok");
