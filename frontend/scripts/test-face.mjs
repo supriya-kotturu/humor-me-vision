@@ -161,6 +161,14 @@ assert.equal(fm.bitLine(0.456), "this bit so far: smile 0.46 avg");
 assert.equal(fm.bitLine(null), "this bit so far: smile no face seen");
 console.log("face monitor ok");
 
+// face-found status while the show gets ready
+assert.equal(fm.presenceState([]), "missing");
+assert.equal(fm.presenceState([...Array(9).fill(true), false]), "found"); // exactly 90%
+assert.equal(fm.presenceState([...Array(8).fill(true), false, false]), "partial");
+assert.equal(fm.presenceState([true, false]), "partial"); // exactly 50%
+assert.equal(fm.presenceState([true, false, false]), "missing");
+console.log("face presence ok");
+
 const fc = await import("../src/app/faceCheck.ts");
 const names = fc.CUES.map((c) => c.cue);
 assert.equal(names.length, 14);

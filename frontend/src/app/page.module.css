@@ -597,3 +597,22 @@
   color: var(--data-text);
   opacity: 1;
 }
+
+.presenceOk,
+.presenceWarn {
+  /* Fixed under the camera line, so it never moves the reaction buttons (D-144). */
+  position: fixed;
+  top: 44px;
+  left: 20px;
+  max-width: 22rem;
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.presenceOk {
+  color: var(--data-text);
+}
+
+.presenceWarn {
+  color: var(--placeholder);
+}
