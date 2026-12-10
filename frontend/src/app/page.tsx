@@ -10,12 +10,15 @@ import Lyrics from "./Lyrics";
 import ShowSummary from "./ShowSummary";
 import RoomStrip from "./RoomStrip";
 import WriterPicker from "./WriterPicker";
+import { DEFAULT_PRESET, PRESETS, type Preset } from "./setupPresets";
 import styles from "./page.module.css";
 
 // [value the backend expects, what a first-time operator reads]
 const VENUES: [string, string][] = [["bar", "Bar"], ["company_event", "Work event"], ["showcase", "Comedy showcase"]];
 const ENERGIES: [string, string][] = [["low", "Quiet"], ["normal", "Normal"], ["high", "Lively"]];
 const AGES: [string, string][] = [["teens", "Teens"], ["young_adults", "Young adults"], ["mixed", "Mixed ages"]];
+
+const PRESET_CHOICES: [Preset, string][] = [["classic", "Classic"], ["face", "Face reward"]];
 
 const label = (options: [string, string][], value: string) => options.find(([v]) => v === value)?.[1] ?? value;
 
@@ -35,7 +38,7 @@ const STATUS: Record<ShowState, string> = {
 export default function Home() {
   const {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
-    paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary,
+    paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary, sendView,
   } = useShow();
   const [setup, setSetup] = useState<ShowSetup>({
     venue: "bar",
@@ -44,12 +47,13 @@ export default function Home() {
     operator: "",
     room: "sim",
     consent: false,
-    face: false,
     faceDelegate: "CPU",
-    rateLines: true,
+    ...PRESETS[DEFAULT_PRESET],
     debug: false,
   });
-  const [debug, setDebug] = useState(false); // the show screen's own toggle, seeded from the setup form
+  // Survives launch()'s reset of face, so one click on it re-arms the show's settings.
+  const [preset, setPreset] = useState<Preset>(DEFAULT_PRESET);
+  const [debug, setDebug] = useState(false); // the show screen's Lines switch; always off at Start
   const [confirming, setConfirming] = useState(false);
   const busy = state === "connecting" || state === "speaking";
   // Display only; whether a press sends is decided in `react`. A simulated room opens windows too.
@@ -89,21 +93,28 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [ratingOpen, rate]);
 
-  const launch = () => {
+  const launch = (patch: Partial<ShowSetup> = {}) => {
+    const run = { ...setup, ...patch };
     setConfirming(false);
-    setDebug(!!setup.debug);
-    start(setup);
+    setDebug(!!run.debug);
+    start(run);
     set({ consent: false, face: false }); // consent is for one show; the next one asks again
   };
 
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!setup.operator.trim()) return;
-    if (setup.room === "live") setConfirming(true);
+    // A Face reward show with the camera off would look counted but have no face rows, so it is asked about first.
+    if (setup.room === "live" || faceStale) setConfirming(true);
     else launch();
   };
 
   const set = (patch: Partial<ShowSetup>) => setSetup((s) => ({ ...s, ...patch }));
+  const pick = (next: Preset) => {
+    setPreset(next);
+    set(PRESETS[next]);
+  };
+  const faceStale = preset === "face" && !setup.face; // launch() cleared the camera but kept the preset
 
   // A row of buttons rather than a dropdown, so every option is visible at once.
   const choice = (name: "venue" | "energy" | "age", text: string, options: [string, string][]) => (
@@ -165,7 +176,10 @@ export default function Home() {
           aria-checked={debug}
           title="Show the spoken lines (debug). Keep off for an audience."
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setDebug((d) => !d)}
+          onClick={() => {
+            setDebug(!debug);
+            sendView(!debug);
+          }}
         >
           <span className={styles.modeLabel}>Lines</span>
           <span className={debug ? styles.trackOn : styles.track}>
@@ -174,10 +188,9 @@ export default function Home() {
         </button>
       )}
       {busy && faceOn && (
-        <p className={styles.camera} role="status">
+        <p className={`${styles.camera} ${styles.cameraOn}`} role="status">
           camera on
-          {debug &&
-            faceStats &&
+          {faceStats &&
             ` · ${faceStats.fps.toFixed(1)} fps · worker ${faceStats.workerMs.toFixed(0)} ms · main ${faceStats.mainMs.toFixed(1)} ms` +
               (faceStats.dropped > 0 ? ` · ${faceStats.dropped} dropped` : "") +
               (faceStats.late > 0 ? ` · ${faceStats.late} late` : "") +
@@ -241,7 +254,7 @@ export default function Home() {
                     : "Now! How did the room react? Press one key."
                   : "Listen. Wait for the joke to finish."}
           </p>
-          {setup.smileReadout && faceOn && (
+          {debug && faceOn && (
             // Always rendered while on, so its line's height is kept and the buttons below never move (D-144).
             <p className={styles.smileReadout} role="status" title={READOUT_SOURCE}>
               {smileLine || " "}
@@ -294,25 +307,45 @@ export default function Home() {
           </button>
         </section>
       ) : confirming ? (
-        <section className={styles.dialog} role="alertdialog" aria-label="Confirm real audience">
-          <h2 className={styles.question}>Before you start a real show</h2>
-          <ul>
-            <li>
-              {setup.rateLines === false ? "After each bit's last joke" : "After each joke"}, press one key for what the room did:{" "}
-              <kbd>W</kbd> big laugh, <kbd>K</kbd> laugh, <kbd>Space</kbd> chuckle, <kbd>D</kbd> silence.
-            </li>
-            <li>Every press is saved and teaches the robot, so press only what really happened.</li>
-            <li>
-              <kbd>P</kbd> pauses the show.
-            </li>
-          </ul>
+        <section className={styles.dialog} role="alertdialog" aria-label="Confirm the show">
+          {faceStale && (
+            <p className={styles.question} role="alert">
+              Face reward is selected, but the camera is off: it turns off after every show. Turn it back on for this show?
+            </p>
+          )}
+          {setup.room === "live" && (
+            <>
+              <h2 className={styles.question}>Before you start a real show</h2>
+              <ul>
+                <li>
+                  {setup.rateLines === false ? "After each bit's last joke" : "After each joke"}, press one key for what the room did:{" "}
+                  <kbd>W</kbd> big laugh, <kbd>K</kbd> laugh, <kbd>Space</kbd> chuckle, <kbd>D</kbd> silence.
+                </li>
+                <li>Every press is saved and teaches the robot, so press only what really happened.</li>
+                <li>
+                  <kbd>P</kbd> pauses the show.
+                </li>
+              </ul>
+            </>
+          )}
           <div className={styles.row}>
             <button type="button" className={styles.secondary} onClick={() => setConfirming(false)}>
               Back
             </button>
-            <button type="button" className={styles.go} onClick={launch} autoFocus>
-              Got it, start
-            </button>
+            {faceStale ? (
+              <>
+                <button type="button" className={styles.secondary} onClick={() => launch()}>
+                  Start without the camera
+                </button>
+                <button type="button" className={styles.go} onClick={() => launch(PRESETS.face)} autoFocus>
+                  Turn the camera on and start
+                </button>
+              </>
+            ) : (
+              <button type="button" className={styles.go} onClick={() => launch()} autoFocus>
+                Got it, start
+              </button>
+            )}
           </div>
         </section>
       ) : (
@@ -328,14 +361,46 @@ export default function Home() {
 
           <section className={styles.step}>
             <h2>
-              <span className={styles.num}>2</span> Who reacts to the jokes?
+              <span className={styles.num}>2</span> How should the show run?
+            </h2>
+            <fieldset className={styles.choice}>
+              <legend>Show type</legend>
+              <div className={styles.chips}>
+                {PRESET_CHOICES.map(([value, shown]) => (
+                  <label key={value} className={preset === value ? styles.chipOn : styles.chip}>
+                    {/* onClick, not onChange: a click on the chosen preset re-applies it. */}
+                    <input type="radio" name="preset" checked={preset === value} onChange={() => {}} onClick={() => pick(value)} />
+                    {shown}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <p className={styles.help}>
+              {preset === "face"
+                ? setup.rateLines
+                  ? "Face reward: the camera reads your smile. You also rate every line (changed in More options)."
+                  : "Face reward: the camera reads your smile and you rate whole bits only."
+                : "Classic: press a key after every line."}
+            </p>
+            {faceStale && <p className={styles.help}>The camera was turned off after the last show. Click Face reward again to turn it on.</p>}
+
+            <label className={styles.consent}>
+              <input type="checkbox" checked={setup.consent} onChange={(e) => set({ consent: e.target.checked })} />
+              Record the audience&apos;s sound. Tick only if they were told and said yes.
+            </label>
+          </section>
+
+          <section className={styles.step}>
+            <h2>
+              <span className={styles.num}>3</span> Who reacts to the jokes?
             </h2>
             <div className={styles.rooms}>
               {ROOMS.map(({ value, title, body }) => (
                 <label key={value} className={setup.room === value ? styles.roomOn : styles.room}>
                   <input type="radio" name="room" checked={setup.room === value} onChange={() => set({ room: value })} />
                   <strong>{title}</strong>
-                  <span>{body}</span>
+                  {/* Follows the Rating choice, so a whole-bits-only show doesn't promise a key after every joke. */}
+                  <span>{value === "live" && setup.rateLines === false ? "People are watching. After each bit you press one key for how the room took the whole bit." : body}</span>
                 </label>
               ))}
             </div>
@@ -343,7 +408,7 @@ export default function Home() {
 
           <section className={styles.step}>
             <h2>
-              <span className={styles.num}>3</span> Your name
+              <span className={styles.num}>4</span> Your name
             </h2>
             <input
               className={styles.text}
@@ -354,41 +419,15 @@ export default function Home() {
               required
             />
             <p className={styles.help}>The comic or producer running this show. Saved with the show so we know who ran it.</p>
-            <label className={styles.consent}>
-              <input type="checkbox" checked={setup.consent} onChange={(e) => set({ consent: e.target.checked })} />
-              Record the audience&apos;s sound. Tick only if they were told and said yes.
-            </label>
-            <label className={styles.consent}>
-              <input type="checkbox" checked={!!setup.face} onChange={(e) => set({ face: e.target.checked })} />
-              Read my face for the reward: numbers only, no image leaves this browser.
-            </label>
-            <label className={styles.consent}>
-              <input type="checkbox" checked={setup.rateLines !== false} onChange={(e) => set({ rateLines: e.target.checked })} />
-              Rate every line (off: rate only whole bits, for face-reward shows).
-            </label>
-            <label className={styles.consent}>
-              <input
-                type="checkbox"
-                disabled={!setup.face}
-                checked={!!setup.face && !!setup.smileReadout}
-                onChange={(e) => set({ smileReadout: e.target.checked })}
-              />
-              Show my smile after I rate (testing; may change how you rate).
-            </label>
-            <label className={styles.consent}>
-              <input type="checkbox" checked={!!setup.showLearnt} onChange={(e) => set({ showLearnt: e.target.checked })} />
-              Show what the robot learnt after the show (shows which style each bit was).
-            </label>
           </section>
-
-          <label className={styles.consent}>
-            <input type="checkbox" checked={!!setup.debug} onChange={(e) => set({ debug: e.target.checked })} />
-            Show the lines (debug). Leave off for an audience: reading a joke spoils it, they should only hear it.
-          </label>
 
           {/* Closed by default; both panels still mount, so their defaults reach the setup unopened. */}
           <details className={styles.more}>
             <summary>More options (you can skip these)</summary>
+            <label className={styles.consent}>
+              <input type="checkbox" checked={setup.rateLines !== false} onChange={(e) => set({ rateLines: e.target.checked })} />
+              Rate every line too (overrides the show type; face-reward shows rate whole bits only).
+            </label>
             <label className={styles.consent}>
               Face reader runs on
               <select value={setup.faceDelegate} onChange={(e) => set({ faceDelegate: e.target.value === "GPU" ? "GPU" : "CPU" })}>
@@ -404,7 +443,7 @@ export default function Home() {
           <button type="submit" className={styles.go} disabled={!setup.operator.trim()}>
             {state === "done" ? "Start another show" : "Start the show"}
           </button>
-          {!setup.operator.trim() && <p className={styles.help}>Type your name in step 3 to start.</p>}
+          {!setup.operator.trim() && <p className={styles.help}>Type your name in step 4 to start.</p>}
         </form>
       )}
     </main>

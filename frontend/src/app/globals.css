@@ -6,6 +6,9 @@
   --accent: #6e5bd6;
   --on-accent: #ffffff;
   --placeholder: #b45309;
+  /* Data is blue, controls are lilac. --data for marks; --data-text a step darker, since #1f6fe0 is 4.37:1 on the page. */
+  --data: #1f6fe0;
+  --data-text: #1c66d2;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -16,6 +19,8 @@
     --accent: #b9a8ff;
     --on-accent: #0f0d16;
     --placeholder: #fbbf24;
+    --data: #4d9bf5;
+    --data-text: #4d9bf5;
   }
 }
 

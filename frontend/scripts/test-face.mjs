@@ -108,3 +108,11 @@ assert.deepEqual(ss.parseEnd({ bits: [{ bit: 0, mode: "cynic", level: 3, key: "W
 assert.deepEqual([...ss.ratedBits(new Map([[2, "K"], [0, "D"]]), []).map((b) => [b.bit, b.mode, b.level])], [[0, null, 0], [2, null, 2]]);
 assert.equal(ss.ratedBits(new Map([[0, "K"]]), [{ bit: 0, mode: "cynic", level: 3, key: "W" }])[0].mode, "cynic");
 console.log("end screen data ok");
+
+// setup presets: a preset sets the face and the rating rule, nothing else
+const sp = await import("../src/app/setupPresets.ts");
+assert.deepEqual(sp.PRESETS.face, { face: true, rateLines: false });
+assert.deepEqual(sp.PRESETS.classic, { face: false, rateLines: true });
+assert.deepEqual(Object.keys(sp.PRESETS).sort(), ["classic", "face"]);
+assert.equal(sp.DEFAULT_PRESET, "face");
+console.log("setup presets ok");

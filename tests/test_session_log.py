@@ -39,6 +39,7 @@ VALID = {
     "rating": dict(value=4),
     "face": dict(t=12.5, smile=0.4, squint=0.2, jaw=0.1, present=True),
     "face_status": dict(state="failed", reason="Permission denied"),
+    "view": dict(lines=True),
     "show_end": dict(status="finished"),
 }
 NON_ASCII = "café ☃"
