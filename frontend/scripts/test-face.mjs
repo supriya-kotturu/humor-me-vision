@@ -188,3 +188,10 @@ assert.equal(payload.rows[0].type, "face");
 assert.doesNotMatch(fc.SENTENCE, /joke|robot|funny|bar\b|laugh/i); // the talking cue must not invite a smile
 assert.ok(!names.includes("practice")); // the practice cue is never scored or sent
 console.log("face check ok");
+const rk = await import("../src/app/reactionKeys.ts");
+assert.equal(rk.ratingAfterWait("saving"), "unconfirmed"); // a lost reply frees the end screen
+for (const r of ["ask", "saved", "skipped", "unconfirmed", null]) assert.equal(rk.ratingAfterWait(r), r);
+assert.equal(rk.ratingOnSaved("unconfirmed"), "saved"); // a late reply still counts
+assert.equal(rk.ratingOnSaved("saving"), "saved");
+assert.equal(rk.ratingOnSaved("skipped"), "skipped");
+console.log("rating wait ok");
