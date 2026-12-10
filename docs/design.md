@@ -90,7 +90,7 @@ flowchart LR
 ```
 
 Invariants this keeps: audio is the only raw stream in the loop (no image or video leaves the browser; D-145 allows numeric face features only), every row needed to replay a show is in the log, the
-mode never reaches the browser during a show (after it, only when the operator ticks "show what the robot learnt", logged as `show_start.show_learnt`), and a rating is the reported outcome, never a training reward.
+mode never reaches the browser during a show (after it, on the end screen, every show, logged as `show_start.show_learnt`), and a rating is the reported outcome, never a training reward.
 
 ### Two learning timescales
 

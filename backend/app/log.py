@@ -44,6 +44,9 @@ EVENTS = {
     "face": ("t", "smile", "jaw", "present"),
     # Why face capture failed or stopped, sent by the browser (D-145): a short string, never image data.
     "face_status": ("state", "reason"),
+    # The Lines switch flipped during the show (D-145): with it on the operator can see their smile score. The state at
+    # Start is `show_start.smile_readout`.
+    "view": ("lines",),
     "show_end": ("status",),
 }
 ENVELOPE = ("schema", "session", "at", "event")
@@ -61,8 +64,8 @@ CHOICES = {
 # show_start.audience (D-136): who rates, "self" (the user judging alone) or "room"; absent before it. bit_end.reward_from
 # (D-136): "bit_label" for the bit rating, "line_mean" for the v1 mean (a log with no bit_label).
 # show_start.rate_lines (D-145): false when the operator rated only whole bits, so the log has no `reaction` rows; absent
-# before it, which is true. show_start.smile_readout (D-145): true when the operator saw their smile after each bit rating;
-# absent before it, which is false. show_end.learnt (D-145 addendum): the director's expected reward per mode for tonight's
+# before it, which is true. show_start.smile_readout (D-145): true when the Lines switch (which shows the smile after each bit
+# rating) was on at Start, and later flips are `view` rows; absent before it, which is false. show_end.learnt (D-145 addendum): the director's expected reward per mode for tonight's
 # room before and after the show, and the bits tried; absent in an older log. show_start.show_learnt: true when the browser was sent the modes and
 # learnt numbers for its end screen; absent before it, which is false. show_start.face: {requested, delegate, failed?}; absent in a log that did not say.
 OPTIONAL_CHOICES = {("bridge", "kind"): ("filler", "cached"), ("show_start", "pick_rule"): ("uniform", "distinct-v1"),
@@ -113,7 +116,7 @@ def validate(record: dict) -> None:
     event = record["event"]
     if not isinstance(event, str) or event not in EVENTS:
         raise ValueError(f"unknown event {event!r}")
-    if event in ("prep", "bridge", "cache", "pause", "resume", "prediction", "material", "tonight", "tonight_use", "bit_label", "face", "face_status") and record["schema"] < 2:
+    if event in ("prep", "bridge", "cache", "pause", "resume", "prediction", "material", "tonight", "tonight_use", "bit_label", "face", "face_status", "view") and record["schema"] < 2:
         raise ValueError(f"a schema 1 log has no {event} event")
     _need_keys(event, record, EVENTS[event])
     for (name, field), allowed in CHOICES.items():
@@ -150,6 +153,8 @@ def validate(record: dict) -> None:
             if not (isinstance(m["mode"], str) and _is_number(m["before"]) and _is_number(m["after"])
                     and _is_int(m["bits"]) and _is_int(m["learned"])):
                 raise ValueError("show_end.learnt.modes[] needs a mode name, numeric before and after, integer bits and learned")
+    if event == "view" and not isinstance(record["lines"], bool):
+        raise ValueError("view.lines must be true or false")
     if event == "face_status" and not (record["reason"] is None or isinstance(record["reason"], str)):
         raise ValueError("face_status.reason must be a string or null")
     if event == "cache":
