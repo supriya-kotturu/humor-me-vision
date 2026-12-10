@@ -176,3 +176,11 @@ def test_smile_readout_is_a_bool_off_by_default_and_logged_in_show_start(tmp_pat
     assert "smile_readout" not in read_session(log.path)[0]
     with pytest.raises(ValueError):
         log.write("show_start", **legacy, smile_readout="yes")
+
+
+def test_show_learnt_is_a_bool_off_by_default():
+    assert start_msg()["show_learnt"] is False
+    assert start_msg(show_learnt=True)["show_learnt"] is True
+    for bad in ("yes", 1, None):
+        with pytest.raises(ProtocolError):
+            start_msg(show_learnt=bad)

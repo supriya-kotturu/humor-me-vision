@@ -21,6 +21,7 @@ from app.protocol import FaceBudget, FaceError, ProtocolError, check_pause, pars
 from app.recording import Recorder
 from app.rooms import REACTION, RealClock
 from app.show import UniformSelector, run_show
+from app.summary import end_summary
 
 log = logging.getLogger(__name__)
 app = FastAPI(title="humor-me")
@@ -312,7 +313,7 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
                            audio=audio, git_sha=sha, config=reaction_config, fallback=fallback,
                            bridge_lines=bridge_lines, cached=pool.bits, cache_info=pool,
                            predict=predict_enabled(), pick_rule=pick_rule, audience=msg["audience"],
-                           rate_lines=msg["rate_lines"], smile_readout=msg["smile_readout"], face=_face_setup(live, msg["face"]))
+                           rate_lines=msg["rate_lines"], smile_readout=msg["smile_readout"], show_learnt=msg["show_learnt"], face=_face_setup(live, msg["face"]))
         finally:
             live.running = False
         status = "finished"
@@ -325,11 +326,12 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
         live.source = None
         await _release(ws, live)
     try:
-        ratable = _ended(await asyncio.to_thread(_rows_of, live))  # false when the show died before it wrote a log
+        rows = await asyncio.to_thread(_rows_of, live)
+        ratable = _ended(rows)  # false when the show died before it wrote a log
     except (ValueError, OSError):
-        ratable = False
+        rows, ratable = [], False
     with contextlib.suppress(Exception):
-        await ws.send_json({"type": "show_end", "status": status, "ratable": ratable})
+        await ws.send_json({"type": "show_end", "status": status, "ratable": ratable, **(end_summary(rows) if msg["show_learnt"] else {})})
 
 
 @app.websocket("/ws")

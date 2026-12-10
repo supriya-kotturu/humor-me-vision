@@ -62,7 +62,9 @@ CHOICES = {
 # (D-136): "bit_label" for the bit rating, "line_mean" for the v1 mean (a log with no bit_label).
 # show_start.rate_lines (D-145): false when the operator rated only whole bits, so the log has no `reaction` rows; absent
 # before it, which is true. show_start.smile_readout (D-145): true when the operator saw their smile after each bit rating;
-# absent before it, which is false. show_start.face: {requested, delegate, failed?}; absent in a log that did not say.
+# absent before it, which is false. show_end.learnt (D-145 addendum): the director's expected reward per mode for tonight's
+# room before and after the show, and the bits tried; absent in an older log. show_start.show_learnt: true when the browser was sent the modes and
+# learnt numbers for its end screen; absent before it, which is false. show_start.face: {requested, delegate, failed?}; absent in a log that did not say.
 OPTIONAL_CHOICES = {("bridge", "kind"): ("filler", "cached"), ("show_start", "pick_rule"): ("uniform", "distinct-v1"),
                     ("show_start", "audience"): ("self", "room"), ("bit_end", "reward_from"): ("bit_label", "line_mean")}
 # Optional numbers of a `prep` row (null when the voice cannot split the render into queue and synthesis)
@@ -132,10 +134,22 @@ def validate(record: dict) -> None:
             raise ValueError("show_start.rate_lines must be true or false")
         if "smile_readout" in record and not isinstance(record["smile_readout"], bool):
             raise ValueError("show_start.smile_readout must be true or false")
+        if "show_learnt" in record and not isinstance(record["show_learnt"], bool):
+            raise ValueError("show_start.show_learnt must be true or false")
         if "face" in record:
             _need_keys("show_start.face", record["face"], ("requested", "delegate"))
             if not isinstance(record["face"]["requested"], bool) or record["face"]["delegate"] not in (None, "CPU", "GPU"):
                 raise ValueError("show_start.face needs requested true or false and delegate CPU, GPU or null")
+    if event == "show_end" and "learnt" in record:
+        learnt = record["learnt"]
+        _need_keys("show_end.learnt", learnt, ("ref", "modes"))
+        if not isinstance(learnt["modes"], list) or not learnt["modes"]:
+            raise ValueError("show_end.learnt.modes must be a non-empty list")
+        for m in learnt["modes"]:
+            _need_keys("show_end.learnt.modes[]", m, ("mode", "before", "after", "bits", "learned"))
+            if not (isinstance(m["mode"], str) and _is_number(m["before"]) and _is_number(m["after"])
+                    and _is_int(m["bits"]) and _is_int(m["learned"])):
+                raise ValueError("show_end.learnt.modes[] needs a mode name, numeric before and after, integer bits and learned")
     if event == "face_status" and not (record["reason"] is None or isinstance(record["reason"], str)):
         raise ValueError("face_status.reason must be a string or null")
     if event == "cache":

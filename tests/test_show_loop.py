@@ -522,3 +522,25 @@ def test_a_writer_that_cannot_load_stops_the_show_before_it_starts(server, monke
         assert seen[-1]["status"] == "aborted" and seen[-1]["ratable"] is False
         assert not any(m["type"] == "record" for m in seen)  # the microphone was never asked for
     assert opened == []  # stopped before the session log was made: no bank-only show logged as a bonsai one
+
+
+def test_with_show_learnt_the_modes_reach_the_client_only_in_show_end(server):
+    with TestClient(main.app).websocket_connect("/ws") as ws:
+        ws.send_json({**start("sim"), "show_learnt": True})
+        seen = pump(ws)
+    modes = AudienceEnv().modes
+    for m in seen[:-1]:
+        assert not [mode for mode in modes if mode in json.dumps({k: v for k, v in m.items() if k != "text"})]
+    rows = only_log(server)
+    end = seen[-1]
+    assert set(end) == {"type", "status", "ratable", "learnt", "bits"} and rows[0]["show_learnt"] is True
+    assert end["learnt"] == rows[-1]["learnt"] and [b["bit"] for b in end["bits"]] == list(range(8))
+    assert {b["mode"] for b in end["bits"]} <= set(modes) and all(b["level"] is not None for b in end["bits"])
+
+
+def test_without_show_learnt_the_log_still_holds_learnt_but_the_client_gets_nothing_of_it(server):
+    with TestClient(main.app).websocket_connect("/ws") as ws:
+        ws.send_json(start("sim"))
+        pump(ws)
+    rows = only_log(server)
+    assert rows[0]["show_learnt"] is False and len(rows[-1]["learnt"]["modes"]) == 6
