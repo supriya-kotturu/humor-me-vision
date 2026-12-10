@@ -98,6 +98,7 @@ export default function FaceCheck() {
         setPhase({ index, step: "ready", left: GET_READY_S });
         if (!(await wait(GET_READY_S * 1000, token, secs("ready")))) return;
         holding = true;
+        setFaceFound(true); // don't carry the last hold's hint into this one
         const t0 = Date.now() / 1000; // the clock of the rows' `t`: epoch seconds
         setPhase({ index, step: "hold", left: HOLD_S });
         const finished = await wait(HOLD_S * 1000, token, secs("hold"));
