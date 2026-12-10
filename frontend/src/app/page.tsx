@@ -93,17 +93,19 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [ratingOpen, rate]);
 
-  const launch = () => {
+  const launch = (patch: Partial<ShowSetup> = {}) => {
+    const run = { ...setup, ...patch };
     setConfirming(false);
-    setDebug(!!setup.debug);
-    start(setup);
+    setDebug(!!run.debug);
+    start(run);
     set({ consent: false, face: false }); // consent is for one show; the next one asks again
   };
 
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!setup.operator.trim()) return;
-    if (setup.room === "live") setConfirming(true);
+    // A Face reward show with the camera off would look counted but have no face rows, so it is asked about first.
+    if (setup.room === "live" || faceStale) setConfirming(true);
     else launch();
   };
 
@@ -308,25 +310,45 @@ export default function Home() {
           </button>
         </section>
       ) : confirming ? (
-        <section className={styles.dialog} role="alertdialog" aria-label="Confirm real audience">
-          <h2 className={styles.question}>Before you start a real show</h2>
-          <ul>
-            <li>
-              {setup.rateLines === false ? "After each bit's last joke" : "After each joke"}, press one key for what the room did:{" "}
-              <kbd>W</kbd> big laugh, <kbd>K</kbd> laugh, <kbd>Space</kbd> chuckle, <kbd>D</kbd> silence.
-            </li>
-            <li>Every press is saved and teaches the robot, so press only what really happened.</li>
-            <li>
-              <kbd>P</kbd> pauses the show.
-            </li>
-          </ul>
+        <section className={styles.dialog} role="alertdialog" aria-label="Confirm the show">
+          {faceStale && (
+            <p className={styles.question} role="alert">
+              Face reward is selected, but the camera is off: it turns off after every show. Turn it back on for this show?
+            </p>
+          )}
+          {setup.room === "live" && (
+            <>
+              <h2 className={styles.question}>Before you start a real show</h2>
+              <ul>
+                <li>
+                  {setup.rateLines === false ? "After each bit's last joke" : "After each joke"}, press one key for what the room did:{" "}
+                  <kbd>W</kbd> big laugh, <kbd>K</kbd> laugh, <kbd>Space</kbd> chuckle, <kbd>D</kbd> silence.
+                </li>
+                <li>Every press is saved and teaches the robot, so press only what really happened.</li>
+                <li>
+                  <kbd>P</kbd> pauses the show.
+                </li>
+              </ul>
+            </>
+          )}
           <div className={styles.row}>
             <button type="button" className={styles.secondary} onClick={() => setConfirming(false)}>
               Back
             </button>
-            <button type="button" className={styles.go} onClick={launch} autoFocus>
-              Got it, start
-            </button>
+            {faceStale ? (
+              <>
+                <button type="button" className={styles.secondary} onClick={() => launch()}>
+                  Start without the camera
+                </button>
+                <button type="button" className={styles.go} onClick={() => launch(PRESETS.face)} autoFocus>
+                  Turn the camera on and start
+                </button>
+              </>
+            ) : (
+              <button type="button" className={styles.go} onClick={() => launch()} autoFocus>
+                Got it, start
+              </button>
+            )}
           </div>
         </section>
       ) : (
@@ -349,7 +371,8 @@ export default function Home() {
                 <label key={value} className={setup.room === value ? styles.roomOn : styles.room}>
                   <input type="radio" name="room" checked={setup.room === value} onChange={() => set({ room: value })} />
                   <strong>{title}</strong>
-                  <span>{body}</span>
+                  {/* Follows the Rating choice, so a whole-bits-only show doesn't promise a key after every joke. */}
+                  <span>{value === "live" && setup.rateLines === false ? "People are watching. After each bit you press one key for how the room took the whole bit." : body}</span>
                 </label>
               ))}
             </div>
