@@ -19,6 +19,7 @@ from tests.test_replay import clock, same, show  # noqa: E402,F401
 
 FACE = {"type": "face", "t": 1765200000.25, "smile": 0.4, "squint": 0.2, "jaw": 0.1, "present": True}
 FIELDS = ("t", "smile", "squint", "jaw", "present")
+V2 = {"brow_down": 0.1, "frown": 0.0, "press": 0.2, "blink": 0.05, "gaze_away": 0.3, "yaw": -12.5, "pitch": 4.0}
 
 
 def _parse(msg):
@@ -29,6 +30,39 @@ def test_a_valid_face_message_is_accepted_as_floats():
     assert _parse(FACE) == FACE
     assert _parse({**FACE, "t": 3, "smile": 1, "squint": 0, "jaw": 0}) == {**FACE, "t": 3.0, "smile": 1.0, "squint": 0.0, "jaw": 0.0}
     assert _parse({**FACE, "smile": 0, "squint": 0, "jaw": 0, "present": False})["present"] is False
+
+
+def test_the_v2_features_are_accepted_and_the_old_row_still_is():
+    assert _parse({**FACE, **V2}) == {**FACE, **V2}
+    assert _parse({**FACE, "yaw": 90, "pitch": -90})["yaw"] == 90.0
+    assert _parse({**FACE, "brow_down": 0.5})["brow_down"] == 0.5  # each is optional on its own
+
+
+@pytest.mark.parametrize("bad", [
+    {**FACE, "brow_down": 1.01}, {**FACE, "gaze_away": -0.1}, {**FACE, "yaw": 90.1}, {**FACE, "pitch": -91},
+    {**FACE, "yaw": "5"}, {**FACE, "blink": True}, {**FACE, "yaw": math.nan}, {**FACE, "frame": "AAAA"},
+    {**FACE, "smile": 0.0, "squint": 0.0, "jaw": 0.0, "present": False, "yaw": 5.0},
+    {**FACE, "smile": 0.0, "squint": 0.0, "jaw": 0.0, "present": False, "blink": 0.1},
+])
+def test_a_bad_v2_face_message_is_refused(bad):
+    with pytest.raises(ProtocolError):
+        _parse(bad)
+
+
+def test_a_v2_row_is_logged_valid_and_small(tmp_path):
+    send, log = _handler(True, tmp_path)
+    send({**FACE, **V2})
+    (row,) = read_session(log.path)
+    assert {k: row[k] for k in V2} == V2
+    assert len(json.dumps({**FACE, **V2, "t": 1765200000.123456, "smile": 0.123456789012345})) < 400
+
+
+def test_the_log_refuses_a_v2_row_out_of_range(tmp_path):
+    log = SessionLog(tmp_path)
+    for bad in ({"yaw": 91.0}, {"brow_down": 1.5}, {"pitch": "x"}):
+        with pytest.raises(ValueError, match="face"):
+            log.write("face", t=1.0, smile=0.5, squint=0.0, jaw=0.0, present=True, **{**V2, **bad})
+    assert not log.path.exists()
 
 
 @pytest.mark.parametrize("bad", [

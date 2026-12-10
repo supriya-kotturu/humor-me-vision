@@ -24,22 +24,30 @@ def _int(msg: dict, field: str) -> int:
 
 
 FACE_FIELDS = {"type", "t", "smile", "squint", "jaw", "present"}
+# D-146: optional, so rows from before the widening still parse.
+FACE_SCORES_V2 = ("brow_down", "frown", "press", "blink", "gaze_away")
+FACE_ANGLES_V2 = ("yaw", "pitch")
+FACE_OPTIONAL = set(FACE_SCORES_V2) | set(FACE_ANGLES_V2)
 
 
 def _face(msg: dict) -> dict:
     """D-145: numbers only. The exact field set is the guard against an image or any free text riding along."""
-    if set(msg) != FACE_FIELDS:
-        raise FaceError(f"face takes exactly {sorted(FACE_FIELDS - {'type'})}")
+    if not FACE_FIELDS <= set(msg) <= FACE_FIELDS | FACE_OPTIONAL:
+        raise FaceError(f"face takes {sorted(FACE_FIELDS - {'type'})} and optionally {sorted(FACE_OPTIONAL)}")
     if not isinstance(msg["present"], bool):
         raise FaceError("present must be a boolean")
     out = {"type": "face", "present": msg["present"]}
-    for field, top in (("t", FACE_T_MAX), ("smile", 1.0), ("squint", 1.0), ("jaw", 1.0)):
+    bounds = [("t", 0, FACE_T_MAX), ("smile", 0, 1.0), ("squint", 0, 1.0), ("jaw", 0, 1.0)]
+    bounds += [(f, 0, 1.0) for f in FACE_SCORES_V2] + [(f, -90.0, 90.0) for f in FACE_ANGLES_V2]
+    for field, low, top in bounds:
+        if field not in msg:
+            continue
         value = msg[field]
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= top:
-            raise FaceError(f"{field} must be a finite number from 0 to {top:g}")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not low <= value <= top:
+            raise FaceError(f"{field} must be a finite number from {low:g} to {top:g}")
         out[field] = float(value)
-    if not out["present"] and (out["smile"] or out["squint"] or out["jaw"]):
-        raise FaceError("smile, squint and jaw must be 0 when no face is present")
+    if not out["present"] and any(out[k] for k in out if k not in ("type", "t", "present")):
+        raise FaceError("face features must be 0 when no face is present")
     return out
 
 

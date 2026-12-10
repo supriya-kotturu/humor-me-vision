@@ -20,6 +20,13 @@ The model runs in a **Web Worker**, not on the page's main thread. It took 40 ms
 stalled Kokoro audio and the operator's key presses. The page sends each camera frame to the worker, which reads the
 numbers, closes the frame and sends back only the numbers. If the worker is still busy, that frame is skipped.
 
+## More numbers for Exp 54 (D-146)
+
+Smile alone can't tell a bored face from a neutral one. The worker now also sends `brow_down`, `frown`, `press`, `blink`
+and `gaze_away` (all 0 to 1), plus head `yaw` and `pitch` in degrees. They are only numbers, from the same model call.
+They are logged, not used in the reward: Exp 54 checks whether they predict yawn, annoyed or bored, and whether a slight
+smile still beats neutral while talking stays low.
+
 ## Where the smile score comes from
 
 With "Show my smile after I rate" ticked, a line under the rating prompt reads, for example,

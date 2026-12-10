@@ -1,8 +1,8 @@
 // `npm run test:face`: summarizeWindow under Node's built-in TypeScript stripping, no dependencies.
 import assert from "node:assert/strict";
-const { summarizeWindow, takeWindow } = await import("../src/app/faceWindow.ts");
+const { summarizeWindow, takeWindow, gazeAway, headPose, NO_FACE } = await import("../src/app/faceWindow.ts");
 
-const f = (smile, squint = 0, jaw = 0, present = true) => ({ smile, squint, jaw, present });
+const f = (smile, squint = 0, jaw = 0, present = true) => ({ ...NO_FACE, smile, squint, jaw, present });
 const none = f(0, 0, 0, false);
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 
@@ -21,7 +21,7 @@ near(summarizeWindow([f(0.6), none, f(0.2)], 0, 100).smile, 0.4);
 // exactly half present counts as present; less does not, and then everything is exactly zero
 assert.equal(summarizeWindow([f(0.5), none], 0, 100).present, true);
 assert.deepEqual(summarizeWindow([f(0.5, 0.5, 0.5), none, none], 0, 100), {
-  type: "face", t: 0.05, smile: 0, squint: 0, jaw: 0, present: false,
+  type: "face", t: 0.05, ...NO_FACE, present: false,
 });
 
 // out-of-range scores are clamped
@@ -49,6 +49,36 @@ near(median([0.1, 0.3, 0.2, 0.4]), 0.25);
 assert.equal(readoutText(2, null, 0.1), "Bit 3 smile: no face seen");
 assert.equal(readoutText(0, bit, null), "Bit 1 smile: 0.30 avg · 0.50 peak · 0.3 s of face");
 assert.equal(readoutText(0, bit, 0.04), "Bit 1 smile: 0.30 avg · 0.50 peak · 0.3 s of face · earlier bits 0.04");
+
+// D-146: the extra features average like the others, angles included, over frames with a face
+const g = (o) => ({ ...f(0.1), ...o });
+const v2 = summarizeWindow([g({ brow_down: 0.2, yaw: -20, pitch: 10, blink: 1 }), none, g({ brow_down: 0.4, yaw: 40, pitch: 30 })], 0, 100);
+near(v2.brow_down, 0.3); near(v2.yaw, 10); near(v2.pitch, 20); near(v2.blink, 0.5);
+assert.deepEqual(summarizeWindow([g({ yaw: 120, frown: 2 })], 0, 100).yaw, 90);
+assert.equal(summarizeWindow([g({ frown: 2 })], 0, 100).frown, 1);
+
+// gaze: per eye the largest direction, then the mean of the eyes
+const gz = (o) => (name) => o[name] ?? 0;
+near(gazeAway(gz({})), 0);
+near(gazeAway(gz({ eyeLookOutLeft: 0.6, eyeLookInRight: 0.2, eyeLookDownRight: 0.4 })), 0.5);
+near(gazeAway(gz({ eyeLookUpLeft: 1, eyeLookUpRight: 1 })), 1);
+
+// head pose from a known rotation R = Ry(yaw) Rx(pitch), column-major, with a uniform scale of 3 and a translation
+const rot = (yawD, pitchD, scale = 1) => {
+  const y = (yawD * Math.PI) / 180, p = (pitchD * Math.PI) / 180;
+  const [cy, sy, cp, sp] = [Math.cos(y), Math.sin(y), Math.cos(p), Math.sin(p)];
+  const R = [[cy, sy * sp, sy * cp], [0, cp, -sp], [-sy, cy * sp, cy * cp]];
+  const m = new Float32Array(16);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) m[c * 4 + r] = R[r][c] * scale;
+  m[12] = 5; m[13] = -2; m[14] = -40; m[15] = 1;
+  return m;
+};
+for (const [yw, pt] of [[0, 0], [30, 0], [-45, 10], [20, -35], [-80, 60]]) {
+  for (const scale of [1, 3]) {
+    const h = headPose(rot(yw, pt, scale));
+    assert.ok(Math.abs(h.yaw - yw) < 1e-3 && Math.abs(h.pitch - pt) < 1e-3, `${yw},${pt}: ${h.yaw},${h.pitch}`);
+  }
+}
 console.log("face window ok");
 
 // End screen data (D-145 addendum)
