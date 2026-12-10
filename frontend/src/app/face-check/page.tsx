@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { startFaceCapture, type FaceDelegate, type FaceHandle } from "../faceCapture";
 import type { FaceRow } from "../faceWindow";
-import { buildPayload, CUES, GET_READY_S, HOLD_S, plan, ROUNDS, type CueSpan, type Planned } from "../faceCheck";
+import { buildPayload, CUES, GET_READY_S, HOLD_S, HOLD_TIP, plan, PRACTICE, READY_TIP, ROUNDS, type CueSpan, type Planned } from "../faceCheck";
 import styles from "./page.module.css";
 
 const API = "http://localhost:8000";
 const TICK_MS = 100;
 
-type Phase = { index: number; step: "ready" | "hold"; left: number };
+type Phase = { index: number; step: "ready" | "hold"; left: number }; // index -1 is the practice cue
 type Status = "intro" | "starting" | "running" | "sending" | "done" | "error";
 
 const textOf = (cue: string) => CUES.find((c) => c.cue === cue)?.text ?? cue;
@@ -93,7 +93,7 @@ export default function FaceCheck() {
       setStream(face.stream);
       setStatus("running");
 
-      for (let index = 0; index < order.length; index++) {
+      for (let index = -1; index < order.length; index++) {
         const secs = (step: Phase["step"]) => (left: number) => setPhase({ index, step, left });
         setPhase({ index, step: "ready", left: GET_READY_S });
         if (!(await wait(GET_READY_S * 1000, token, secs("ready")))) return;
@@ -104,7 +104,7 @@ export default function FaceCheck() {
         const finished = await wait(HOLD_S * 1000, token, secs("hold"));
         holding = false;
         if (!finished) return;
-        spans.push({ ...order[index], t0, t1: Date.now() / 1000 });
+        if (index >= 0) spans.push({ ...order[index], t0, t1: Date.now() / 1000 });
       }
 
       release(); // camera off before the upload
@@ -133,8 +133,8 @@ export default function FaceCheck() {
     setStatus("intro");
   };
 
-  const cue = phase ? steps[phase.index] : null;
-  const next = cue && phase?.step === "ready";
+  const cue = phase ? (phase.index < 0 ? PRACTICE : textOf(steps[phase.index].cue)) : null;
+  const next = phase?.step === "ready";
   const idle = status === "intro" || status === "done" || status === "error";
 
   return (
@@ -170,12 +170,13 @@ export default function FaceCheck() {
           <div className={styles.preview}>
             <video ref={video} muted playsInline />
           </div>
-          <p className={styles.progress}>Cue {phase.index + 1} of {steps.length}</p>
+          <p className={styles.progress}>{phase.index < 0 ? "Practice" : `Cue ${phase.index + 1} of ${steps.length}`}</p>
           {next ? (
-            <p className={styles.next}>Next: {textOf(cue.cue)}</p>
+            <p className={styles.next}>{READY_TIP} Next: {cue}</p>
           ) : (
             <>
-              <p className={styles.cue}>{textOf(cue.cue)}</p>
+              <p className={styles.cue}>{cue}</p>
+              <p className={styles.progress}>{HOLD_TIP}</p>
               <p className={styles.count} aria-live="off">{Math.ceil(phase.left)}</p>
               <p className={styles.hint}>{faceFound ? "" : "face not found"}</p>
             </>

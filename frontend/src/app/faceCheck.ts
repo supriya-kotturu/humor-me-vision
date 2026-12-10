@@ -6,7 +6,12 @@ export const HOLD_S = 5;
 export const GET_READY_S = 2;
 export const DROP_S = 1; // the analysis drops this much of each hold's start (settling into the face)
 export const ROUNDS = 2;
-export const SENTENCE = "The quick brown robot walked into a bar and asked the bartender for a very small joke.";
+// Plain on purpose: the first run's sentence was a joke and made the talking cue smile (dev-log 2026-12-09).
+export const SENTENCE = "The next train leaves the station at nine, and the one after that comes at half past ten.";
+// One unscored cue first, so the first scored cue isn't also the one where you learn the pace.
+export const PRACTICE = "Practice, not scored: smile and keep it until the countdown ends";
+export const HOLD_TIP = "Hold it until the countdown ends";
+export const READY_TIP = "Relax your face.";
 
 // The preview is mirrored, so the head cues say "your left" explicitly.
 export const CUES = [

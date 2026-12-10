@@ -185,4 +185,6 @@ assert.deepEqual(Object.keys(payload), ["check", "cues", "rows"]);
 assert.deepEqual(Object.keys(payload.check), ["version", "hold_s", "drop_s", "rounds", "seed", "delegate"]);
 assert.deepEqual(Object.keys(payload.cues[0]), ["cue", "round", "t0", "t1"]);
 assert.equal(payload.rows[0].type, "face");
+assert.doesNotMatch(fc.SENTENCE, /joke|robot|funny|bar\b|laugh/i); // the talking cue must not invite a smile
+assert.ok(!names.includes("practice")); // the practice cue is never scored or sent
 console.log("face check ok");
