@@ -138,7 +138,7 @@ def test_show_start_logs_the_face_setup_and_an_old_log_without_it_still_loads(tm
 def _live(running, tmp_path):
     import importlib
     main = pytest.importorskip("fastapi") and importlib.import_module("app.main")
-    live = types.SimpleNamespace(running=running, log=SessionLog(tmp_path), face_early=None)
+    live = types.SimpleNamespace(running=running, log=SessionLog(tmp_path), face_early=None, view_early=None)
 
     def send(state, reason=None):
         main._log_face_status(live, parse({"text": json.dumps({"type": "face_status", "state": state, "reason": reason})}))
@@ -203,3 +203,15 @@ def test_a_view_flip_is_a_row_during_a_show_and_ignored_outside(tmp_path):
     assert not idle.log.path.exists()
     with pytest.raises(ValueError):
         live.log.write("view", lines="yes")
+
+
+def test_a_view_flip_before_the_log_exists_goes_into_show_start(tmp_path):
+    main, idle, _ = _live(False, tmp_path)
+    face_on = {"smile_readout": False, "face": {"requested": True, "delegate": "CPU"}}
+    assert main._view_setup(idle, face_on) is False  # no flip: the state sent with start
+    main._log_view(idle, {"type": "view", "lines": True})  # flipped while the show sets up
+    assert not idle.log.path.exists()
+    assert main._view_setup(idle, face_on) is True
+    assert main._view_setup(idle, face_on) is False  # used once
+    main._log_view(idle, {"type": "view", "lines": True})
+    assert main._view_setup(idle, {**face_on, "face": {"requested": False, "delegate": None}}) is False  # no face, no score

@@ -408,7 +408,9 @@ export default function Home() {
             </fieldset>
             <p className={styles.help}>
               {preset === "face"
-                ? "Face reward: the camera reads your smile and you rate whole bits only."
+                ? setup.rateLines
+                  ? "Face reward: the camera reads your smile. You also rate every line (changed in More options)."
+                  : "Face reward: the camera reads your smile and you rate whole bits only."
                 : "Classic: press a key after every line."}
             </p>
             {faceStale && <p className={styles.help}>The camera was turned off after the last show. Click Face reward again to turn it on.</p>}

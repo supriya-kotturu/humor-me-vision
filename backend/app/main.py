@@ -241,6 +241,12 @@ def _log_face(live: types.SimpleNamespace, msg: dict) -> None:
         log.warning("face row dropped", exc_info=True)
 
 
+def _view_setup(live: types.SimpleNamespace, msg: dict) -> bool:
+    """`show_start.smile_readout`: the Lines switch at Start, or where it was flipped to before the log existed."""
+    early, live.view_early = getattr(live, "view_early", None), None
+    return msg["smile_readout"] if early is None else msg["face"]["requested"] and early
+
+
 def _face_setup(live: types.SimpleNamespace, face: dict) -> dict:
     """The `show_start.face` field. A failure reported before the log existed (the camera opens at launch) goes in as
     `failed`; later ones are `face_status` rows."""
@@ -260,6 +266,8 @@ def _log_face_status(live: types.SimpleNamespace, msg: dict) -> None:
 
 def _log_view(live: types.SimpleNamespace, msg: dict) -> None:
     if not live.running:
+        # A flip while the show is still setting up (seconds after Start) must not be lost: show_start takes it.
+        live.view_early = msg["lines"]
         return
     try:
         live.log.write("view", lines=msg["lines"])
@@ -322,7 +330,7 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
                            audio=audio, git_sha=sha, config=reaction_config, fallback=fallback,
                            bridge_lines=bridge_lines, cached=pool.bits, cache_info=pool,
                            predict=predict_enabled(), pick_rule=pick_rule, audience=msg["audience"],
-                           rate_lines=msg["rate_lines"], smile_readout=msg["smile_readout"], show_learnt=msg["show_learnt"], face=_face_setup(live, msg["face"]))
+                           rate_lines=msg["rate_lines"], smile_readout=_view_setup(live, msg), show_learnt=msg["show_learnt"], face=_face_setup(live, msg["face"]))
         finally:
             live.running = False
         status = "finished"
@@ -349,7 +357,7 @@ async def session(ws: WebSocket) -> None:
     played: asyncio.Queue = asyncio.Queue()
     live = types.SimpleNamespace(source=None, recorder=None, late=False, health=None, log=None,
                                  clock=None, pauses=Pauses(), running=False,
-                                 face_budget=FaceBudget(), face_early=None)  # late: audio was asked for and ended
+                                 face_budget=FaceBudget(), face_early=None, view_early=None)  # late: audio was asked for and ended
     show = None
     try:
         while True:  # keeps running while the show does, so keys and "played" are heard
