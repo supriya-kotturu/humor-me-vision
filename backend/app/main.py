@@ -11,6 +11,7 @@ from app.bank import BankGenerator
 from app.cache import build_pool
 from app.material import used_topics
 from app.director import load_director
+from app.face_check import router as face_check_router
 from app import llm, tonight, writers
 from app.generate import FILTER_RETRIES, FILTER_TIMING, llm_stack, warm_up
 from app.live import AnnouncedSim, BankOnlySafety, ButtonSource, WebSocketPlayer, git_sha, load_sessions
@@ -31,6 +32,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(face_check_router)
 tts_engine = None  # loading Kokoro takes seconds, so the first show pays for it, not server start
 sessions_dir = SESSIONS
 reaction_config = REACTION

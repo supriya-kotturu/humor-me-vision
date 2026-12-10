@@ -341,6 +341,12 @@ Later, during the 90k extension run:
 - **Determinism checks** (`md5sum` of outputs) made refactors safe.
 - **Don't print transcript text in tooling output**: masked shapes and counts were enough to debug most issues.
 
+## 2026-12-09 · Exp 54 face check: the talking cue's sentence was a joke
+- **Symptom:** on the first face check (`779530b775ff`), 60% of round-2 talking windows had a smile score above neutral's line (the bar is at most 10%). Smiles of 0.4 to 0.7 appeared mid-sentence. Round-1 slight smile, the very first cue, faded to 0 after 2 s, so only 40% of its windows cleared the line.
+- **Cause:** the sentence to read aloud was "The quick brown robot walked into a bar…", which is a joke setup, so reading it made you smile. The first scored cue was also the one where the pace was learnt. Neither was a detector or timing fault: in every hold the smile score starts moving about 0.5 s after the countdown starts.
+- **Caught by:** a smile time course per hold, before the run was read as a negative result.
+- **Fix:** a plain sentence, one unscored practice cue first, "Relax your face." before each cue and "Hold it until the countdown ends" during it (`frontend/src/app/faceCheck.ts`). A test now keeps joke words out of the sentence. The first run stays as Exp 54's run 1, failed; the re-run is run 2, against the same bars.
+
 ## 2026-12-09 · End screen: show rating saved, but the buttons stayed disabled and no charts appeared
 - **Symptom:** after live show `88002f57b2bf`, the rating buttons couldn't be clicked and "What the robot learnt" and "How you smiled" never appeared. The log has the rating (1, 2 s after `show_end`), so the server saved it.
 - **Cause:** not found. The screen waits in "saving" (buttons disabled, charts held back until the rating is done) until the server's `rating_saved` arrives, so a lost or unhandled reply leaves it stuck. A headless replay of the show's end (real `learnt`, a full smile chart, Lines on, a real mouse click) saved and drew both charts every time. Not replayed: the show's pause and resume, 9 minutes of a real face, the user's own browser.
