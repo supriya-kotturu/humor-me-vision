@@ -408,7 +408,7 @@ export default function Home() {
             </p>
             {preset === "face" && (
               <div className={styles.limits}>
-                <p>What the camera can&apos;t tell apart:</p>
+                <p>What the camera gets wrong:</p>
                 <ul>
                   {FACE_LIMITS.map((line) => (
                     <li key={line}>{line}</li>
