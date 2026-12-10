@@ -168,3 +168,11 @@ assert.equal(fm.presenceState([...Array(8).fill(true), false, false]), "partial"
 assert.equal(fm.presenceState([true, false]), "partial"); // exactly 50%
 assert.equal(fm.presenceState([true, false, false]), "missing");
 console.log("face presence ok");
+
+const rk = await import("../src/app/reactionKeys.ts");
+assert.equal(rk.ratingAfterWait("saving"), "unconfirmed"); // a lost reply frees the end screen
+for (const r of ["ask", "saved", "skipped", "unconfirmed", null]) assert.equal(rk.ratingAfterWait(r), r);
+assert.equal(rk.ratingOnSaved("unconfirmed"), "saved"); // a late reply still counts
+assert.equal(rk.ratingOnSaved("saving"), "saved");
+assert.equal(rk.ratingOnSaved("skipped"), "skipped");
+console.log("rating wait ok");

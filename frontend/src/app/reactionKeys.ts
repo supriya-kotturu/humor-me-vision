@@ -78,3 +78,11 @@ export function isPauseKey(input: KeyInput): boolean {
   if (input.ctrlKey || input.metaKey || input.altKey || input.shiftKey) return false;
   return !isTyping(input.targetTag, input.targetEditable);
 }
+
+// The end screen waits this long for the server to confirm a show rating. Past it the charts show anyway, with a line
+// saying the rating wasn't confirmed: a lost reply must never leave the screen stuck on disabled buttons.
+export const RATING_WAIT_MS = 5000;
+export type RatingState = "ask" | "saving" | "saved" | "skipped" | "unconfirmed";
+export const ratingAfterWait = (r: RatingState | null): RatingState | null => (r === "saving" ? "unconfirmed" : r);
+// A confirmation that arrives late still counts.
+export const ratingOnSaved = (r: RatingState | null): RatingState | null => (r === "saving" || r === "unconfirmed" ? "saved" : r);

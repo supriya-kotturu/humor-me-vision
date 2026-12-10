@@ -256,6 +256,11 @@ export default function Home() {
           {PRESENCE_TEXT[presence]}
         </p>
       )}
+      {rating === "unconfirmed" && (
+        <p className={styles.notice} role="status">
+          The server didn&apos;t confirm your show rating, so it may not be saved.
+        </p>
+      )}
       {notice && (
         <p className={styles.notice} role="alert">
           {notice}
