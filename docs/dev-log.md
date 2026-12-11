@@ -341,6 +341,12 @@ Later, during the 90k extension run:
 - **Determinism checks** (`md5sum` of outputs) made refactors safe.
 - **Don't print transcript text in tooling output**: masked shapes and counts were enough to debug most issues.
 
+## 2026-12-09 · Worktree cleanup removed the running server's tree, next to junctions into the real data
+- **Symptom:** a cleanup loop meant to keep two worktrees (the servers' and an open PR's) removed them too. Git deleted part of the servers' tree (`backend/app` among it) before stopping at a file the running server had locked.
+- **Cause:** the loop skipped names with `case "$w" in live-main|...`, but this shell's `ls` prints folders with a trailing `/` (`live-main/`), so nothing matched. Worse, worktrees here hold junctions (`data/sessions`, `data/face-checks`, `frontend/node_modules`) that point at the main checkout's real folders, so a recursive delete that followed them could wipe the session logs.
+- **Caught by:** the removal's own "Permission denied" error, then counting the real folders (108 session logs, 2 face checks, 263 packages: unchanged, and `npm ls` complete).
+- **Fix:** unlink every junction first (`[IO.Directory]::Delete(path, $false)` removes only the link), check none is left, then remove the worktree. Pick worktrees from `git worktree list --porcelain`, never from `ls`. The servers' tree was rebuilt from `main`. Nothing was lost: the open PR's branch was already pushed.
+
 ## 2026-12-09 · Exp 54 face check: the talking cue's sentence was a joke
 - **Symptom:** on the first face check (`779530b775ff`), 60% of round-2 talking windows had a smile score above neutral's line (the bar is at most 10%). Smiles of 0.4 to 0.7 appeared mid-sentence. Round-1 slight smile, the very first cue, faded to 0 after 2 s, so only 40% of its windows cleared the line.
 - **Cause:** the sentence to read aloud was "The quick brown robot walked into a bar…", which is a joke setup, so reading it made you smile. The first scored cue was also the one where the pace was learnt. Neither was a detector or timing fault: in every hold the smile score starts moving about 0.5 s after the countdown starts.
