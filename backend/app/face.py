@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from app.pauses import intervals
+
 BIT_TAIL_S = 3.0           # a reaction trails the audio; the same tail the smile readout and checkpoint 1 used
 BASELINE_S = 20.0          # D-145: the first ~20 s of a show is the viewer's neutral
 MIN_BASELINE_PRESENT = 0.9  # below this the window is mostly no-face, so its median is not a neutral
@@ -28,14 +30,19 @@ FEATURES = ("mean", "peak", "above_share", "onsets", "duchenne_share", "present_
 
 
 def _timed(rows: list[dict]) -> tuple[list[tuple], int]:
-    """Face rows as (time, present, smile, squint, jaw) sorted by time, and how many used `at` instead of `t`."""
+    """Face rows as (time, present, smile, squint, jaw) sorted by time, and how many used `at` instead of `t`.
+    Rows inside a pause are dropped: a held show is not a reaction to a joke. An unmatched pause runs to the end."""
     out, fallbacks = [], 0
+    paused = intervals(rows)
     for r in rows:
         if r["event"] != "face":
             continue
-        t = r["t"]
+        t, used_at = r["t"], False
         if abs(r.get("at", t) - t) > MAX_SKEW_S:
-            t, fallbacks = r["at"], fallbacks + 1
+            t, used_at = r["at"], True
+        if any(p <= t < q for p, q in paused):
+            continue
+        fallbacks += used_at
         out.append((t, r["present"], r["smile"], r["squint"], r["jaw"]))
     return sorted(out, key=lambda f: f[0]), fallbacks
 

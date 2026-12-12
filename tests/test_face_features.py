@@ -176,6 +176,45 @@ def test_a_show_with_no_face_at_all_gives_none_for_every_bit():
     assert face.bit_features(rows)["bits"] == {1: None}
 
 
+# --- pauses ---
+
+def pause(at):
+    return {"event": "pause", "paused_at": at}
+
+
+def resume(at):
+    return {"event": "resume", "resumed_at": at}
+
+
+def test_a_pause_inside_a_bit_window_removes_its_rows_from_every_feature():
+    rows = one_bit([0.0] * 20 + [0.9] * 10 + [0.0] * 11)  # rows 1102.0 .. 1102.9 are the 0.9 stretch
+    base = feats(rows)
+    assert base["above_share"] == pytest.approx(10 / 41)
+    paused = feats(rows + [pause(1101.95), resume(1103.0)])
+    assert paused["above_share"] == 0.0 and paused["present_share"] == 1.0 and paused["mean"] == 0.0
+    # absent rows inside the pause don't lower present_share either
+    gone = [row(1102.0 + i / 10, 0.0, present=False) for i in range(10)]
+    assert feats(rows + gone + [pause(1101.95), resume(1103.0)])["present_share"] == 1.0
+
+
+def test_a_pause_in_the_first_20_s_leaves_the_baseline_alone():
+    window = neutral(100, smile=0.04) + stream(T0 + 10, [0.9] * 100)  # the high half is paused
+    b = face.baseline([show_start(), pause(T0 + 9.95), resume(T0 + 20.5), *window])
+    assert b["smile"] == 0.04 and b["source"] == "first_20s" and b["window_rows"] == 100
+
+
+def test_an_unmatched_pause_runs_to_the_end():
+    f = feats(one_bit([0.0] * 20 + [0.9] * 21) + [pause(1102.0)])
+    assert f["mean"] == 0.0 and f["present_share"] == 1.0
+    assert face.bit_features([show_start(), *neutral(), pause(T0 + 25), played(1, 1100.0, 1101.0),
+                              *stream(1100.0, [0.5] * 40)])["bits"][1] is None
+
+
+def test_duplicate_and_overlapping_pause_rows_do_not_crash():
+    rows = one_bit([0.0] * 20 + [0.9] * 21) + [pause(1102.0), pause(1102.5), resume(1103.0), resume(1103.5)]
+    assert feats(rows)["above_share"] == pytest.approx(11 / 31)  # the first pause and first resume win
+
+
 # --- labels and reward ---
 
 def test_bit_levels_last_button_wins_and_null_is_left_out():
