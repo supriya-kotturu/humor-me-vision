@@ -49,6 +49,7 @@ after seeing the data and costs about a quarter of laugh windows. Why: [D-146](.
 Exp 53 scores this leave-one-show-out. The features and constants were fixed before it, with no agreement computed on real logs. Why: [D-145](../agent/decisions-detail.md#d-145).
 
 **Result (Exp 53, 2026-12-11): it failed.** On 10 shows (80 bits) the map's level matched the operator's rating with weighted kappa 0.55 and agreed on laugh or no laugh for 70% of bits. The low ends of the confidence intervals, which are what count, were 0.34 (bar 0.6) and 59% (bar 80%). Always guessing "no laugh" scores 57%. So the keys stay the reward and the face is not used as one. We did not measure how well the operator agrees with themselves, so we can't say whether the bar was reachable.
+**Which features matter (Exp 55, exploratory).** After the failure we looked at the same 80 bits once more, for the report only; it decides nothing and is not a way to pass the gate. Dropping a feature and refitting, only `peak` (the smile's 95th percentile) costs a clear amount of kappa (0.55 to 0.40). A map fitted on `peak` alone gets kappa 0.49. Dropping `mean`, `neighbour_delta` or `laugh_s` nudges kappa up, but not by more than noise at 10 shows. Facial squint (`duchenne_share`) and how much of the bit had a face (`present_share`) alone do no better than guessing "no laugh". Switching off the level-3 rule changes little. No version gets near the bars.
 
 ## Where the smile score comes from
 
