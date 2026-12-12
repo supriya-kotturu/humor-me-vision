@@ -147,7 +147,15 @@ async def _render(tts, text: str, clock, timing: dict | None = None):
 def _repeat_threads(batches, heard: frozenset) -> set[int]:
     """Threads whose opener (joke 0) repeats an opener already played this show, word for word (the duplicate guard)."""
     openers = batches[0].texts if heard and batches and batches[0] else []
-    return {t for t, line in enumerate(openers) if distinct.line_key(line) in heard}
+    return {t for t, line in enumerate(openers) if (k := distinct.line_key(line)) and k in heard}
+
+
+def _guard_on(batches, passing, repeats: set[int]) -> bool:
+    """The duplicate guard acts only when a fresh opener (joke 0, not a repeat) passed the safety check. Otherwise
+    the room hears a repeat whatever is picked (a picked thread with a rejected opener borrows a passing one, and every
+    passing one repeats), so setting the repeat threads aside would only swap a whole thread for a patchwork of
+    borrowed lines whose closer no longer calls back to its opener."""
+    return bool(repeats) and bool(batches) and batches[0] is not None and any(i not in repeats for i in passing[0])
 
 
 def _pick_thread(batches, passing, selector, played: list[list[str]] | None = None,
@@ -160,17 +168,17 @@ def _pick_thread(batches, passing, selector, played: list[list[str]] | None = No
     that overlap it least stay in the tied set, so the selector is uniform over exact ties of that rule and the second
     value is the set `_marginal` must use. The distinct pick never trades a full thread for a partial one: it narrows
     the tie only. `heard` (the duplicate guard), by contrast, does: it takes the opening lines already played this
-    show, and a thread whose opener repeats one word for word is set aside while any other thread has a passing joke,
-    so the room never hears the same opener twice (show 4fdaa9aab355: the writer copied an opener from
-    premises_already_told into 3 later bits). If every thread repeats, the pick is as before: a repeat still beats
-    the bank's lines, which the room has also heard."""
+    show (what the room heard, kept by the show), and a thread whose opener repeats one word for word is set aside
+    whenever a fresh opener passed (`_guard_on`), so the room never hears the same opener twice (show 4fdaa9aab355:
+    the writer copied an opener from premises_already_told into 3 later bits). If no fresh opener passed, the pick is
+    as before: a whole repeated thread beats a patchwork with the same repeated opener."""
     live = [j for j, b in enumerate(batches) if b]
     if not live:
         return None
     n = min(len(batches[j].texts) for j in live)
     score = [sum(t in passing[j] for j in live) for t in range(n)]
     repeats = {t for t in _repeat_threads(batches, heard) if t < n}
-    if repeats and any(score[t] > 0 for t in range(n) if t not in repeats):
+    if _guard_on(batches, passing, repeats):
         score = [0 if t in repeats else s for t, s in enumerate(score)]
     tied = [t for t in range(n) if score[t] == max(score, default=0) > 0]
     if not tied:
@@ -224,7 +232,7 @@ class _Deferred:
 
 async def _prepare(bit, mode, context, *, generator, fallback, safety, selector, tts, clock, log, jokes_per_bit, spawn,
                    gate: list[asyncio.Task] = (), speculative: bool = False, on_pick=None, progress: dict | None = None,
-                   pick_rule: str = distinct.UNIFORM):
+                   pick_rule: str = distinct.UNIFORM, heard: frozenset = frozenset()):
     """Everything a bit needs before its first line: candidates, the safety verdicts and the first render.
     `speculative` (D-115) prepares the bit for a guessed mode: the generator keeps it apart (`generate_speculative`),
     and the thread picked is handed to `on_pick` instead of being told to the generator, so a wrong guess leaves no
@@ -260,17 +268,19 @@ async def _prepare(bit, mode, context, *, generator, fallback, safety, selector,
     judged_at = clock.now()
     progress["stage"] = "rendering"
     # D-129: a generator that does not remember what it played gives the distinct pick nothing to compare with, so it stays uniform
-    played_so_far = getattr(generator, "played_lines", lambda: [])()
-    played = played_so_far if pick_rule == distinct.DISTINCT else None
-    heard = distinct.heard_openers(played_so_far)
+    played = getattr(generator, "played_lines", lambda: [])() if pick_rule == distinct.DISTINCT else None
     picked = _pick_thread(batches, passing, selector, played, heard)
     # The guard again for a borrowed opener: when a picked thread's own opener was rejected, the line that replaces it
-    # must not be a repeat either, while a fresh one passed. Applied whatever was picked, before `_marginal` sees it, so
-    # pick_prob describes the rule that ran (no tied thread is a repeat whenever a fresh opener passed).
-    if picked and passing and (repeats := _repeat_threads(batches, heard)):
-        fresh = [i for i in passing[0] if i not in repeats]
-        if fresh:
-            passing[0] = fresh
+    # must not be a repeat either. Applied before `_marginal` sees `passing`, so pick_prob describes the rule that ran.
+    # Each opener it sets aside keeps verdict "pass" (the safety check passed it) and gets `set_aside`, so a replay
+    # that rebuilds the passing lines from the log drops it too (invariant 6). `heard` comes from the show: the
+    # opening lines the room actually heard, so a borrowed or bank opener counts and every generator is covered.
+    repeats = _repeat_threads(batches, heard)
+    if picked and _guard_on(batches, passing, repeats):
+        for i in passing[0]:
+            if i in repeats:
+                judged[0][i]["set_aside"] = "repeat opener (duplicate guard)"
+        passing[0] = [i for i in passing[0] if i not in repeats]
     if picked and (told := on_pick or getattr(generator, "played_thread", None)):
         told(bit, picked[0])  # so the next bit is not told a premise the room never heard
     plans: list[_Plan] = []
@@ -373,7 +383,8 @@ async def _speak(plan: _Plan, tts, clock):
         await plan.bank()
 
 
-async def _joke(bit, joke, plans, *, tts, player, source, clock, log, config, spawn, pauses, rate_lines=True):
+async def _joke(bit, joke, plans, *, tts, player, source, clock, log, config, spawn, pauses, rate_lines=True,
+                heard: set | None = None):
     """One joke, end to end. Returns the level for the bit's reward, or None when nothing was played, the room did not
     answer, or a pause overlapped the playback (D-92: the label is still logged, replay drops it by the same rule)."""
     plan = plans[joke]
@@ -401,6 +412,8 @@ async def _joke(bit, joke, plans, *, tts, player, source, clock, log, config, sp
         plans[0].ready_from = None
         overhang = {"bridge_overhang_s": max(0.0, start - ready)}
     plan.played = True
+    if heard is not None and joke == 0 and (key := distinct.line_key(text)):
+        heard.add(key)  # the duplicate guard's memory: the opening line the room actually heard, borrowed or bank
     log.write("joke_played", bit=bit, joke=joke, chosen=chosen, pick_prob=prob, text=text,
               tts_seconds=tts_seconds, audio_seconds=wav_seconds(wav), audio_start_at=start, audio_end_at=end, **overhang)
     if not rate_lines:
@@ -629,7 +642,7 @@ async def run_show(director, room: str, context: dict, *, generator: Generator, 
               policy={"name": "linucb", "epsilon": director.eps, "alpha": inner.alpha, "prior": "uniform",
                       "seed": explore_seed},
               generator_id=generator.generator_id, selector_id=selector.selector_id, git_sha=git_sha,
-              pick_rule=pick_rule, operator=operator, audience=audience, rate_lines=rate_lines,
+              pick_rule=pick_rule, opener_guard=distinct.OPENER_GUARD, operator=operator, audience=audience, rate_lines=rate_lines,
               smile_readout=smile_readout, show_learnt=show_learnt, **({} if face is None else {"face": face}), audio=audio or {"consent": False, "path": None})
     if (summary := getattr(generator, "tonight_summary", None)) and (tonight := summary()):
         log.write("tonight", **tonight)  # D-119: what the operator approved, and where it came from
@@ -639,6 +652,7 @@ async def run_show(director, room: str, context: dict, *, generator: Generator, 
                                                **({} if cache_info.heard_dropped is None else {"heard_dropped": cache_info.heard_dropped})}
         log.write("cache", bits=cache_report, **extra, **({"bridge_seed": bridge_seed} if bridge_lines else {}))
     opened: asyncio.Task | None = None
+    heard: set[tuple[str, ...]] = set()  # line_key of every bit opener the room heard this show (the duplicate guard)
     tonight_obs = {"t": 0, "n_bits": n_bits, "context": Context(**context), "last_mode": None, "last_reward": None}
     before = _expected(inner, tonight_obs, modes)
     tried = dict.fromkeys(modes, 0)
@@ -667,7 +681,8 @@ async def run_show(director, room: str, context: dict, *, generator: Generator, 
             return spawn(_prepare(bit, modes[action], context, generator=kw.pop("generator", generator),
                                   fallback=kw.pop("fallback", fallback), safety=safety,
                                   selector=kw.pop("selector", selector), tts=tts, clock=clock, log=kw.pop("log", log),
-                                  jokes_per_bit=jokes_per_bit, spawn=spawn, pick_rule=pick_rule, **kw))
+                                  jokes_per_bit=jokes_per_bit, spawn=spawn, pick_rule=pick_rule,
+                                  heard=frozenset(heard), **kw))
 
         for bit in range(n_bits):
             obs = {"t": bit, "n_bits": n_bits, "context": Context(**context), "last_mode": last_action,
@@ -738,7 +753,8 @@ async def run_show(director, room: str, context: dict, *, generator: Generator, 
             levels = []
             for joke in range(jokes_per_bit):
                 levels.append(await _joke(bit, joke, plans, tts=tts, player=player, source=source, clock=clock, log=log,
-                                          config=config, spawn=spawn, pauses=pauses, rate_lines=rate_lines))
+                                          config=config, spawn=spawn, pauses=pauses, rate_lines=rate_lines,
+                                          heard=heard))
                 if can_guess and joke + 1 == GUESS_AFTER_JOKE and bit + 1 < n_bits:
                     for j in range(joke + 1, jokes_per_bit):
                         _start_render(plans, j, tts, clock, spawn)  # this bit's own lines go first on the voice

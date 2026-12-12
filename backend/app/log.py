@@ -236,6 +236,9 @@ def validate(record: dict) -> None:
             raise ValueError("candidates.items must be a list")
         for i, item in enumerate(record["items"]):
             _need_keys(f"candidates.items[{i}]", item, ITEM_KEYS)
+            # optional: an opener the duplicate guard set aside; its verdict stays "pass", replay drops it from passing
+            if item.get("set_aside") is not None and not isinstance(item["set_aside"], str):
+                raise ValueError(f"candidates.items[{i}].set_aside must be a string")
         lost = record.get("threads_lost", [])  # optional (D-110): absent in older logs
         if not isinstance(lost, list) or not all(isinstance(x, str) for x in lost):
             raise ValueError("candidates.threads_lost must be a list of strings")

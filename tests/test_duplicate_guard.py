@@ -94,3 +94,65 @@ def test_in_a_show_a_borrowed_opener_is_never_the_repeat_while_a_fresh_one_passe
         bit1 = [r["text"] for r in rows if r["event"] == "joke_played" and r["bit"] == 1]
         assert bit1[0] == "A different opener about bandwidth." and heard not in bit1
         assert bit1[1:] == ["new tag 1", "new tag 2", "new tag 3", "new tag 4"]  # the rest is thread 1, as picked
+
+
+def test_without_a_fresh_passing_opener_the_whole_repeat_thread_is_kept():
+    # Review finding 1: thread 1 is fresh but its opener and three tags were rejected, so the only passing opener is
+    # the repeat. Setting thread 0 aside would play thread 1 with the same repeated opener borrowed: a patchwork.
+    batches = batches_of([GYM, NEW])
+    passing = [[0], [0, 1], [0], [0], [0]]
+    for seed in range(20):
+        assert _pick_thread(batches, passing, UniformSelector(seed), heard=HEARD) == (0, [0])
+
+
+def test_two_openers_without_words_are_not_a_repeat_of_each_other():
+    heard = distinct.heard_openers([five("…")])
+    assert heard == frozenset()
+    batches = batches_of(["", NEW])
+    picks = {_pick_thread(batches, ALL[:5], UniformSelector(s), heard=frozenset({()}))[0] for s in range(40)}
+    assert picks == {0, 1}  # an empty key is never treated as heard
+
+
+class BorrowGen:
+    """No `played_lines` (like the Gemini writer): the guard must still work, from what the show played.
+    Bit 0: thread 0's opener is rejected, so it borrows thread 1's opener X. Bit 1: thread 0 copies X, thread 1 is fresh."""
+    generator_id = "gen-borrow"
+    X = "My toaster filed a complaint about my small talk."
+
+    def __init__(self):
+        self.got: dict[int, list[list[str]]] = {}
+
+    def lines(self, bit):
+        if bit == 0:
+            return [["This bad opener is rejected."] + [f"a{j}" for j in range(1, 5)],
+                    [self.X, "bad b1", "bad b2", "bad b3", "bad b4"]]
+        return [[self.X] + [f"copy {j}" for j in range(1, 5)],
+                ["A fresh opener about elevator music."] + [f"fresh {j}" for j in range(1, 5)]]
+
+    def generate(self, mode, bit, joke, context):
+        threads = self.got.setdefault(bit, self.lines(bit))
+        return generate.Batch("p", f"prompt {bit}", [t[joke] for t in threads])
+
+
+def test_a_borrowed_opener_counts_as_heard_even_for_a_writer_without_played_lines(tmp_path):
+    from tests.test_generate import Filter, show
+    for seed in range(4):
+        rows, _ = show(tmp_path / str(seed), BorrowGen(), Filter(rule=lambda t: "bad" not in t), n_bits=2, seed=seed)
+        b0 = [r["text"] for r in rows if r["event"] == "joke_played" and r["bit"] == 0]
+        b1 = [r["text"] for r in rows if r["event"] == "joke_played" and r["bit"] == 1]
+        assert b0[0] == BorrowGen.X  # bit 0 played thread 0 with thread 1's opener borrowed
+        assert BorrowGen.X not in b1 and b1[0] == "A fresh opener about elevator music."
+
+
+def test_the_log_marks_what_the_guard_set_aside_and_that_it_ran(tmp_path):
+    from tests.test_generate import Filter, show
+    rows, _ = show(tmp_path, BorrowGen(), Filter(rule=lambda t: "bad" not in t), n_bits=2, seed=0)
+    start = next(r for r in rows if r["event"] == "show_start")
+    assert start["opener_guard"] == distinct.OPENER_GUARD
+    opener_row = next(r for r in rows if r["event"] == "candidates" and r["bit"] == 1 and r["joke"] == 0)
+    first = opener_row["items"][0]
+    assert first["verdict"] == "pass" and first["set_aside"].startswith("repeat opener")
+    assert "set_aside" not in opener_row["items"][1]
+    played = next(r for r in rows if r["event"] == "joke_played" and r["bit"] == 1 and r["joke"] == 0)
+    # a replay that drops set-aside items sees one passing opener, so the played line had probability 1
+    assert played["chosen"] == 1 and played["pick_prob"] == 1.0

@@ -5,6 +5,7 @@ import re
 
 UNIFORM = "uniform"
 DISTINCT = "distinct-v1"
+OPENER_GUARD = "repeat-opener-v1"  # logged in show_start: the duplicate guard ran (absent in a log written before it)
 OPENER_WORDS = 3
 OPENER_PENALTY = 2.0  # above any Jaccard (max 1): a repeated opener outweighs any amount of shared content
 
@@ -35,8 +36,9 @@ def line_key(line: str) -> tuple[str, ...]:
 
 
 def heard_openers(played: list[list[str]]) -> frozenset[tuple[str, ...]]:
-    """The opening lines the room already heard this show, as `line_key`s."""
-    return frozenset(line_key(lines[0]) for lines in played if lines)
+    """The opening lines of these bits as `line_key`s. A line with no words has an empty key and is left out: two such
+    lines (an empty or symbols-only reply) are not the same line."""
+    return frozenset(k for lines in played if lines and (k := line_key(lines[0])))
 
 
 def content_words(lines: list[str]) -> frozenset[str]:
