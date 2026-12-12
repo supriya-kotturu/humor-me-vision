@@ -1416,3 +1416,35 @@ Rated (rows) against predicted (columns): rated 0: 35, 10, 1, 0; rated 1: 13, 8,
 **Reading.** **Fail on both bars**, so the keys stay the reward (D-145). The map beats "always rate 0" on the point estimates but not clearly on agreement. No ceiling: the operator's blind re-rate of 15 bits was not done. Depends on one viewer, 10 shows, and a level-3 rule no data could check.
 
 How to run it: `python -m sim.face_reward --record` (needs the 10 logs in `data/sessions/`).
+
+## Which features carry the face map's signal? (Exp 55, exploratory)
+
+**Exploratory and post hoc: decides nothing.** Exp 53 failed its gate and that stands. Same 80 bits and protocol as Exp 53; bootstrap over shows (10,000 resamples, seed 55) with the same resampled shows for every variant, so each change from the full model is paired. The level-3 rule stays on in every variant.
+
+| Dropped feature | Kappa | Change | 95% CI of the change | Agreement (of 80) |
+|---|---|---|---|---|
+| `peak` | 0.40 | -0.15 | -0.28 to -0.02 | 46 |
+| `above_share` | 0.51 | -0.04 | -0.08 to +0.00 | 55 |
+| `onsets` | 0.52 | -0.02 | -0.06 to +0.00 | 54 |
+| `present_share` | 0.54 | -0.01 | -0.06 to +0.03 | 55 |
+| `duchenne_share` | 0.55 | -0.00 | -0.06 to +0.06 | 58 |
+| `mean` | 0.56 | +0.01 | -0.03 to +0.05 | 57 |
+| `neighbour_delta` | 0.57 | +0.02 | -0.04 to +0.10 | 56 |
+| `laugh_s` | 0.57 | +0.02 | +0.00 to +0.08 | 56 |
+
+| Feature alone | Kappa | 95% CI | Agreement (of 80) | 95% CI |
+|---|---|---|---|---|
+| `peak` | 0.49 | 0.27 to 0.64 | 55 | 55% to 80% |
+| `laugh_s` | 0.45 | 0.16 to 0.62 | 52 | 50% to 79% |
+| `neighbour_delta` | 0.40 | 0.17 to 0.57 | 51 | 55% to 71% |
+| `mean` | 0.38 | 0.14 to 0.59 | 55 | 56% to 80% |
+| `above_share` | 0.35 | 0.14 to 0.55 | 55 | 56% to 80% |
+| `onsets` | 0.29 | 0.05 to 0.50 | 53 | 51% to 79% |
+| `present_share` | 0.20 | 0.00 to 0.37 | 34 | 30% to 56% |
+| `duchenne_share` | 0.08 | -0.08 to 0.20 | 40 | 42% to 57% |
+
+Full model: kappa 0.548 (CI 0.34 to 0.67), 56 of 80, as in Exp 53. Majority baseline: kappa 0, 46 of 80. Full model with the level-3 rule off: kappa 0.526 (change -0.02, CI -0.04 to +0.00), 56 of 80; the 2 bits the rule predicts 3 were both rated 2.
+
+**Reading.** Only dropping `peak` costs kappa clearly; `peak` alone gets 89% of the full model's kappa. Dropping `mean`, `neighbour_delta` or `laugh_s` raises kappa a little, but no CI is clear of 0. No variant's CI low end reaches 0.6 (best +0.37) or 80% (best 60%). 16 variants on the same 80 bits: a single clear change can be chance.
+
+How to run it: `python -m sim.feature_ablation --record` (needs the 10 logs in `data/sessions/`).
