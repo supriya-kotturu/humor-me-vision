@@ -29,6 +29,16 @@ def opener_key(line: str) -> tuple[str, ...]:
     return tuple(_words(line)[:OPENER_WORDS])
 
 
+def line_key(line: str) -> tuple[str, ...]:
+    """A whole line as lowercase words, curly apostrophes straightened: two lines with the same key say the same thing."""
+    return tuple(_words(line.replace("\u2019", "'").replace("\u2018", "'")))
+
+
+def heard_openers(played: list[list[str]]) -> frozenset[tuple[str, ...]]:
+    """The opening lines the room already heard this show, as `line_key`s."""
+    return frozenset(line_key(lines[0]) for lines in played if lines)
+
+
 def content_words(lines: list[str]) -> frozenset[str]:
     return frozenset(w for line in lines for w in _words(line) if w not in STOP)
 
