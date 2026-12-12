@@ -3,7 +3,7 @@ import json
 import math
 import time
 
-from app.log import FACE_T_MAX, KEY_LEVELS
+from app.log import FACE_GEO, FACE_T_MAX, KEY_LEVELS
 from app.tonight import MAX_FACT_CHARS, MAX_GIST_CHARS, MAX_GISTS, MAX_TONIGHT_FACTS
 from sim.env import AGES, ENERGIES, VENUES
 
@@ -27,7 +27,7 @@ FACE_FIELDS = {"type", "t", "smile", "squint", "jaw", "present"}
 # D-146: optional, so rows from before the widening still parse.
 FACE_SCORES_V2 = ("brow_down", "frown", "press", "blink", "gaze_away")
 FACE_ANGLES_V2 = ("yaw", "pitch")
-FACE_OPTIONAL = set(FACE_SCORES_V2) | set(FACE_ANGLES_V2)
+FACE_OPTIONAL = set(FACE_SCORES_V2) | set(FACE_ANGLES_V2) | set(FACE_GEO)
 
 
 def _face(msg: dict) -> dict:
@@ -39,6 +39,7 @@ def _face(msg: dict) -> dict:
     out = {"type": "face", "present": msg["present"]}
     bounds = [("t", 0, FACE_T_MAX), ("smile", 0, 1.0), ("squint", 0, 1.0), ("jaw", 0, 1.0)]
     bounds += [(f, 0, 1.0) for f in FACE_SCORES_V2] + [(f, -90.0, 90.0) for f in FACE_ANGLES_V2]
+    bounds += [(f, *FACE_GEO[f]) for f in FACE_GEO]
     for field, low, top in bounds:
         if field not in msg:
             continue

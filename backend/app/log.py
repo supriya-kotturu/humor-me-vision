@@ -57,6 +57,10 @@ EVENTS = {
 ENVELOPE = ("schema", "session", "at", "event")
 # `face.t` is epoch seconds; the cap rejects a browser sending milliseconds (about 1.8e12) instead of seconds (about 1.8e9).
 FACE_T_MAX = 1e10
+# D-147, the geometric smile ratios (optional on a face row). Width: a mouth is about 0.4 of the cheek width, so 2 is far
+# past any face. Lift: signed, a fraction of face height; mouths sit within a few percent of 0, so 0.5 is a generous cap.
+# Open: 1 is a mouth as open as the face is tall.
+FACE_GEO = {"geo_width": (0, 2), "geo_lift": (-0.5, 0.5), "geo_open": (0, 1)}
 CHOICES = {
     ("show_start", "room"): ("live", "sim"),
     ("reaction", "source"): ("button", "detector", "sim"),
@@ -258,6 +262,7 @@ def validate(record: dict) -> None:
         # brow_down..pitch are optional (D-146): logs from before them still validate.
         v2 = [(k, 0, 1) for k in ("brow_down", "frown", "press", "blink", "gaze_away") if k in record]
         v2 += [(k, -90, 90) for k in ("yaw", "pitch") if k in record]
+        v2 += [(k, *FACE_GEO[k]) for k in FACE_GEO if k in record]
         for key, low, top in [("t", 0, FACE_T_MAX), ("smile", 0, 1), (eye[0], 0, 1), ("jaw", 0, 1), *v2]:
             if not _is_number(record[key]) or not low <= record[key] <= top:
                 raise ValueError(f"face.{key} must be a number in range, got {record[key]!r}")

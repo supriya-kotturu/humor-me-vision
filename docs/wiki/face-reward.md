@@ -68,6 +68,10 @@ It is a raw number, not a rating: there is no per-show baseline and no learned m
 once the bit's rating window has closed and stays up through the next bit, so it can never steer the rating it sits
 next to.
 
+## Our own smile measure (D-147)
+
+Where it fits: Exp 56 compares MediaPipe's smile score with one we compute ourselves, on the same bars as Exp 54. The worker already gets 478 face landmarks; from six of them it makes three ratios, each divided by the face's size so distance from the camera cancels. `geo_lift` is how far the mouth corners sit above the middle of the lips (a smile is positive, a frown negative); it is the main score, because talking opens the mouth but should move the corners little. `geo_width` (mouth width over cheek width) is reported beside it, and `geo_open` (how open the lips are) is a check on talking. They are logged like the other numbers, per 100 ms window. Nothing is analysed yet, and the reward does not use them. Why: [D-147](../agent/decisions-detail.md#d-147).
+
 ## The end-of-show smile chart
 
 With the same tickbox on, the page ends with "How you smiled": your smile through the show (the `face` rows, averaged over one

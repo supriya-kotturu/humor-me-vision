@@ -60,8 +60,8 @@ Each session uses its own git worktree, and each PR targets `main` unless the us
 1. **Never joke about bodies, appearance, or protected attributes** of people present.
    Punch at self, the situation, and what people *say* — never at who they *are*.
 2. **No images in the realtime loop (D-145).** Webcam frames are processed in the browser only; only numeric face features
-   (blendshape scores such as smile, eye squint, jaw open, brow down, frown, blink, gaze; head yaw and pitch; face
-   present) leave it. No image is sent, stored or logged. Audio stays the only raw stream
+   (blendshape scores such as smile, eye squint, jaw open, brow down, frown, blink, gaze; head yaw and pitch; three mouth ratios computed from the face landmarks, `geo_width`, `geo_lift`, `geo_open`, D-147; face
+   present) leave it. Numbers only: never an image, never the raw landmarks. No image is sent, stored or logged. Audio stays the only raw stream
    recorded. One optional async scene snapshot at session start, converted to text context, then discarded.
 3. **One core identity.** A self-aware, slightly anxious robot. HumorGen personas are *modes*
    the identity draws on, not separate characters.

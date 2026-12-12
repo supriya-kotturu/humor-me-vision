@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "backend"))
 
 from app.director import finished_bits, load_director  # noqa: E402
-from app.log import SessionLog, read_session  # noqa: E402
+from app.log import SessionLog, read_session, validate  # noqa: E402
 from app.log import FACE_T_MAX  # noqa: E402
 from app.protocol import FaceBudget, FaceError, ProtocolError, parse  # noqa: E402
 from sim import acceptance, show_ledger  # noqa: E402
@@ -216,3 +216,51 @@ def test_a_face_row_needs_exactly_one_eye_field(tmp_path, eyes):
 def test_the_browser_may_not_send_the_old_cheek_field():
     with pytest.raises(FaceError):
         _parse({**{k: v for k, v in FACE.items() if k != "squint"}, "cheek": 0.2})
+
+
+GEO = {"geo_width": 0.42, "geo_lift": 0.03, "geo_open": 0.05}
+
+
+def test_the_geometric_smile_fields_are_accepted_and_each_is_optional():
+    assert _parse({**FACE, **GEO}) == {**FACE, **GEO}
+    assert _parse({**FACE, "geo_lift": -0.5})["geo_lift"] == -0.5
+    assert _parse({**FACE, "geo_open": 1, "geo_width": 2})["geo_width"] == 2.0
+    assert _parse(FACE) == FACE  # a row from before D-147 still validates
+
+
+@pytest.mark.parametrize("bad", [
+    {**FACE, "geo_width": 2.01}, {**FACE, "geo_width": -0.1}, {**FACE, "geo_lift": 0.51}, {**FACE, "geo_lift": -0.51},
+    {**FACE, "geo_open": 1.01}, {**FACE, "geo_open": -0.01}, {**FACE, "geo_lift": "0.1"}, {**FACE, "geo_open": True},
+    {**FACE, "geo_lift": math.nan}, {**FACE, "geo_width": math.inf},
+])
+def test_a_bad_geometric_smile_message_is_refused(bad):
+    with pytest.raises(ProtocolError):
+        _parse(bad)
+
+
+def test_an_absent_face_must_send_exact_zeros_for_the_geometric_smile():
+    absent = {**FACE, "smile": 0.0, "squint": 0.0, "jaw": 0.0, "present": False}
+    assert _parse({**absent, "geo_width": 0, "geo_lift": 0, "geo_open": 0})["geo_lift"] == 0.0
+    for bad in ({"geo_width": 0.4}, {"geo_lift": -0.01}, {"geo_open": 0.1}):
+        with pytest.raises(ProtocolError):
+            _parse({**absent, **bad})
+        with pytest.raises(ValueError, match="face"):
+            validate({"schema": 2, "session": "s", "at": 1.0, "event": "face", "t": 1.0, "smile": 0.0, "squint": 0.0,
+                      "jaw": 0.0, "present": False, **bad})
+
+
+def test_a_geometric_smile_row_is_logged_valid_and_small(tmp_path):
+    send, log = _handler(True, tmp_path)
+    send({**FACE, **V2, **GEO})
+    (row,) = read_session(log.path)
+    assert {k: row[k] for k in GEO} == GEO
+    full = {**FACE, **V2, **GEO, "t": 1765200000.123456, "smile": 0.123456789012345, "geo_lift": -0.0123456789012345}
+    assert len(json.dumps(full)) < 500  # well under the 2 MB face-check body over 6000 rows
+
+
+def test_the_log_refuses_a_geometric_smile_out_of_range(tmp_path):
+    log = SessionLog(tmp_path)
+    for bad in ({"geo_width": 2.5}, {"geo_lift": 0.6}, {"geo_open": -0.1}, {"geo_lift": "x"}):
+        with pytest.raises(ValueError, match="face"):
+            log.write("face", t=1.0, smile=0.5, squint=0.0, jaw=0.0, present=True, **{**GEO, **bad})
+    assert not log.path.exists()

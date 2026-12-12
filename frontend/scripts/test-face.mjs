@@ -1,6 +1,6 @@
 // `npm run test:face`: summarizeWindow under Node's built-in TypeScript stripping, no dependencies.
 import assert from "node:assert/strict";
-const { summarizeWindow, takeWindow, gazeAway, headPose, NO_FACE } = await import("../src/app/faceWindow.ts");
+const { summarizeWindow, takeWindow, gazeAway, headPose, mouthGeometry, NO_FACE } = await import("../src/app/faceWindow.ts");
 
 const f = (smile, squint = 0, jaw = 0, present = true) => ({ ...NO_FACE, smile, squint, jaw, present });
 const none = f(0, 0, 0, false);
@@ -79,6 +79,47 @@ for (const [yw, pt] of [[0, 0], [30, 0], [-45, 10], [20, -35], [-80, 60]]) {
     assert.ok(Math.abs(h.yaw - yw) < 1e-3 && Math.abs(h.pitch - pt) < 1e-3, `${yw},${pt}: ${h.yaw},${h.pitch}`);
   }
 }
+// D-147 geometric smile on a hand-built face in a 640x480 frame: cheeks 0.3..0.7 wide (256 px), forehead 0.2 to chin 0.8
+// tall (288 px). Mouth corners 0.42..0.58 (102.4 px) at y=cornerY; inner lips at 0.63 and 0.65, so the lip centre is 0.64.
+const W = 640, H = 480;
+const face = (cornerY, lips = [0.63, 0.65], scale = 1) => {
+  const pts = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.5 }));
+  const set = (i, x, y) => (pts[i] = { x: 0.5 + (x - 0.5) * scale, y: 0.5 + (y - 0.5) * scale });
+  set(234, 0.3, 0.5); set(454, 0.7, 0.5); set(10, 0.5, 0.2); set(152, 0.5, 0.8);
+  set(61, 0.42, cornerY); set(291, 0.58, cornerY); set(13, 0.5, lips[0]); set(14, 0.5, lips[1]);
+  return pts;
+};
+const smile = mouthGeometry(face(0.62), W, H);
+near(smile.geo_width, 102.4 / 256);
+near(smile.geo_lift, (0.02 * H) / (0.6 * H)); // corners 0.02 above the lip centre, over face height
+near(smile.geo_open, (0.02 * H) / (0.6 * H));
+assert.ok(smile.geo_lift > 0, "corners above the lip centre are positive");
+const frown = mouthGeometry(face(0.66), W, H);
+near(frown.geo_lift, (-0.02 * H) / (0.6 * H));
+assert.ok(frown.geo_lift < 0, "corners below the lip centre are negative");
+near(mouthGeometry(face(0.64), W, H).geo_lift, 0); // flat mouth
+near(mouthGeometry(face(0.64, [0.64, 0.64]), W, H).geo_open, 0); // closed
+// talking: mouth opens, corners stay level with the lip centre, so lift stays near 0 while open grows
+const talk = mouthGeometry(face(0.64, [0.60, 0.68]), W, H);
+near(talk.geo_lift, 0);
+near(talk.geo_open, (0.08 * H) / (0.6 * H)); // 4x the smile's opening
+// the same face at half size, and at a third, gives the same numbers: distance to the camera cancels
+for (const k of [0.5, 1 / 3]) {
+  const small = mouthGeometry(face(0.62, [0.63, 0.65], k), W, H);
+  for (const key of ["geo_width", "geo_lift", "geo_open"]) near(small[key], smile[key]);
+}
+// pixel units, not raw 0..1: a square frame reads the same face with a different width ratio
+near(mouthGeometry(face(0.62), 480, 480).geo_width, 0.16 / 0.4);
+
+// windows average the geo fields over frames with a face, absent frames are skipped, and absent windows are zeros
+const geo = (g) => ({ ...f(0.1), ...g });
+const gw = summarizeWindow([geo({ geo_width: 0.4, geo_lift: 0.04, geo_open: 0.1 }), none, geo({ geo_width: 0.5, geo_lift: -0.02, geo_open: 0.3 })], 0, 100);
+near(gw.geo_width, 0.45); near(gw.geo_lift, 0.01); near(gw.geo_open, 0.2);
+assert.deepEqual([summarizeWindow([geo({ geo_lift: 0.9, geo_width: 3, geo_open: -1 })], 0, 100)].map((r) => [r.geo_lift, r.geo_width, r.geo_open])[0], [0.5, 2, 0]);
+const gone = summarizeWindow([geo({ geo_lift: 0.1 }), none, none], 0, 100);
+assert.deepEqual([gone.geo_width, gone.geo_lift, gone.geo_open], [0, 0, 0]);
+assert.equal(Object.is(gone.geo_lift, -0), false);
+console.log("geometric smile ok");
 console.log("face window ok");
 
 // End screen data (D-145 addendum)
