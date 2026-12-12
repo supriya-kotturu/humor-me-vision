@@ -54,3 +54,43 @@ def test_only_a_word_for_word_repeat_counts():
     assert distinct.line_key(GYM) == distinct.line_key(GYM_STRAIGHT) == distinct.line_key("  i'm A ROBOT so I don't understand why humans keep asking me to explain gym memberships ")
     assert distinct.line_key(GYM) != distinct.line_key("I'm a robot, so I don't understand why humans wear holiday sweaters.")
     assert distinct.heard_openers([]) == frozenset() and distinct.heard_openers([[]]) == frozenset()
+
+
+
+class RepeatGen:
+    """Bit 0: three fresh threads. Bit 1: thread 0 copies the opener the room heard, thread 1's opener fails the safety
+    check (it says 'bad'), thread 2 is fresh but loses two tags. Thread 1 (4 passing) is picked and borrows an opener."""
+    generator_id = "gen-repeat"
+
+    def __init__(self):
+        self.played: list[list[str]] = []
+        self.got: dict[int, list[list[str]]] = {}
+
+    def lines(self, bit):
+        if bit == 0:
+            return [[f"Fresh opener {t} of bit zero."] + [f"tag {t}.{j}" for j in range(1, 5)] for t in range(3)]
+        heard = self.played[0][0]
+        return [[heard] + [f"copy tag {j}" for j in range(1, 5)],
+                ["This bad opener is rejected."] + [f"new tag {j}" for j in range(1, 5)],
+                ["A different opener about bandwidth.", "tag one", "bad tag", "bad tag again", "tag four"]]
+
+    def generate(self, mode, bit, joke, context):
+        threads = self.got.setdefault(bit, self.lines(bit))
+        return generate.Batch("p", f"prompt {bit}", [t[joke] for t in threads])
+
+    def played_thread(self, bit, thread):
+        self.played.append(list(self.got[bit][thread]))
+
+    def played_lines(self):
+        return list(self.played)
+
+
+def test_in_a_show_a_borrowed_opener_is_never_the_repeat_while_a_fresh_one_passed(tmp_path):
+    from tests.test_generate import Filter, show
+    for seed in range(6):
+        gen = RepeatGen()
+        rows, _ = show(tmp_path / str(seed), gen, Filter(rule=lambda t: "bad" not in t), n_bits=2, seed=seed)
+        heard = gen.played[0][0]
+        bit1 = [r["text"] for r in rows if r["event"] == "joke_played" and r["bit"] == 1]
+        assert bit1[0] == "A different opener about bandwidth." and heard not in bit1
+        assert bit1[1:] == ["new tag 1", "new tag 2", "new tag 3", "new tag 4"]  # the rest is thread 1, as picked

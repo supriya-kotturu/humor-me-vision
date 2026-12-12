@@ -144,6 +144,12 @@ async def _render(tts, text: str, clock, timing: dict | None = None):
     return wav, clock.now() - asked
 
 
+def _repeat_threads(batches, heard: frozenset) -> set[int]:
+    """Threads whose opener (joke 0) repeats an opener already played this show, word for word (the duplicate guard)."""
+    openers = batches[0].texts if heard and batches and batches[0] else []
+    return {t for t, line in enumerate(openers) if distinct.line_key(line) in heard}
+
+
 def _pick_thread(batches, passing, selector, played: list[list[str]] | None = None,
                  heard: frozenset = frozenset()) -> tuple[int, list[int]] | None:
     """Candidate i of every joke belongs to thread i (the generator is prompted so), and a bit plays one thread, so
@@ -152,18 +158,18 @@ def _pick_thread(batches, passing, selector, played: list[list[str]] | None = No
     (the pick's probability is 1 over their number); None when no candidate passed anywhere.
     `played` (D-129, the distinct pick) is the lines of each bit already played this show; given, only the threads
     that overlap it least stay in the tied set, so the selector is uniform over exact ties of that rule and the second
-    value is the set `_marginal` must use. It never trades a full thread for a partial one: it narrows the tie only.
-    `heard` (the duplicate guard) holds the opening lines already played this show: a thread whose opener repeats one
-    word for word is set aside while any other thread has a passing joke, so the room never hears the same opener
-    twice (show 4fdaa9aab355: the writer copied an opener from premises_already_told into 3 later bits). If every
-    thread repeats, the pick is as before: a repeat still beats the bank's lines, which the room has also heard."""
+    value is the set `_marginal` must use. The distinct pick never trades a full thread for a partial one: it narrows
+    the tie only. `heard` (the duplicate guard), by contrast, does: it takes the opening lines already played this
+    show, and a thread whose opener repeats one word for word is set aside while any other thread has a passing joke,
+    so the room never hears the same opener twice (show 4fdaa9aab355: the writer copied an opener from
+    premises_already_told into 3 later bits). If every thread repeats, the pick is as before: a repeat still beats
+    the bank's lines, which the room has also heard."""
     live = [j for j, b in enumerate(batches) if b]
     if not live:
         return None
     n = min(len(batches[j].texts) for j in live)
     score = [sum(t in passing[j] for j in live) for t in range(n)]
-    openers = batches[0].texts if batches and batches[0] else []  # joke 0 is the opener of every thread
-    repeats = {t for t in range(min(n, len(openers))) if distinct.line_key(openers[t]) in heard} if heard else set()
+    repeats = {t for t in _repeat_threads(batches, heard) if t < n}
     if repeats and any(score[t] > 0 for t in range(n) if t not in repeats):
         score = [0 if t in repeats else s for t, s in enumerate(score)]
     tied = [t for t in range(n) if score[t] == max(score, default=0) > 0]
@@ -256,7 +262,15 @@ async def _prepare(bit, mode, context, *, generator, fallback, safety, selector,
     # D-129: a generator that does not remember what it played gives the distinct pick nothing to compare with, so it stays uniform
     played_so_far = getattr(generator, "played_lines", lambda: [])()
     played = played_so_far if pick_rule == distinct.DISTINCT else None
-    picked = _pick_thread(batches, passing, selector, played, distinct.heard_openers(played_so_far))
+    heard = distinct.heard_openers(played_so_far)
+    picked = _pick_thread(batches, passing, selector, played, heard)
+    # The guard again for a borrowed opener: when a picked thread's own opener was rejected, the line that replaces it
+    # must not be a repeat either, while a fresh one passed. Applied whatever was picked, before `_marginal` sees it, so
+    # pick_prob describes the rule that ran (no tied thread is a repeat whenever a fresh opener passed).
+    if picked and passing and (repeats := _repeat_threads(batches, heard)):
+        fresh = [i for i in passing[0] if i not in repeats]
+        if fresh:
+            passing[0] = fresh
     if picked and (told := on_pick or getattr(generator, "played_thread", None)):
         told(bit, picked[0])  # so the next bit is not told a premise the room never heard
     plans: list[_Plan] = []
