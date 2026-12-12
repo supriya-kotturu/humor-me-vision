@@ -341,6 +341,12 @@ Later, during the 90k extension run:
 - **Determinism checks** (`md5sum` of outputs) made refactors safe.
 - **Don't print transcript text in tooling output**: masked shapes and counts were enough to debug most issues.
 
+## 2026-12-11 · The writer copied an opener from its own "already told" list into three later bits
+- **Symptom:** in live show `4fdaa9aab355` (writer B), bits 1, 3, 4 and 7 opened with the same line ("I'm a robot, so I don't understand why humans keep asking me to explain gym memberships."), so the show felt like one connected gym bit.
+- **Cause:** each request lists `premises_already_told` so the writer avoids them. B reports its first line as the premise, so the list held that exact line, and at bit 3 B copied it instead of avoiding it, ignoring its topic. Each copy went back into the list, so bits 4 and 7 copied it too. The director only picks the style; it never touches the prompt. Nothing rejected a played-again opener.
+- **Caught by:** the user, live. Across all live logs: 3 repeats in 93 of B's bits (all this show), 0 in 92 of S2e1D2's.
+- **Fix:** the thread pick sets aside any draft whose opening line repeats one already played this show, word for word (`distinct.line_key`, `heard_openers`; `_pick_thread(heard=...)`). Replayed on this show's own drafts, bits 3, 4 and 7 each had a fresh draft to pick. If every draft repeats, the pick is unchanged.
+
 ## 2026-12-11 · One failed frame copy ended a show's face rows
 - **Symptom:** in live show `54ab8d6071e7`, at 3:08 (end of bit 3), the page said "Face reading stopped (Failed to execute 'createImageBitmap' on 'Window': The ImageBitmap could not be allocated.)". No face rows after that; the show could not count.
 - **Cause:** `faceCapture.ts` treated any frame-copy error as fatal and stopped capture. The copy itself failed once inside Chrome, most likely under GPU memory pressure (the writer model holds about 6.1 of the card's 8.2 GB); not confirmed, since Chrome's own GPU use isn't visible from outside. Not a leak: each bitmap is closed in the worker, and one frame is in flight at a time.
