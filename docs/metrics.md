@@ -1399,3 +1399,20 @@ Head pose, median minus neutral in degrees: yaw left +21.1 / +23.2, right -37.0 
 **Reading.** The smile bars are not met: talking reads as a smile. Smile is kept as built, because in the 4 counted shows the jaw moves in at most 3% of smiling rows (D-146 addendum). Post hoc, chosen after seeing the data: a jaw-movement gate gives run 2 slight smile 90%, talking 1%, laugh 74%.
 
 How to run it: `python -m sim.face_check --record` (needs the local logs in `data/face-checks/` and `data/sessions/`).
+
+## Does the face map agree with the operator's bit ratings? (Exp 53)
+
+The map from face numbers to a 0 to 3 level, fitted on 9 shows and scored on the 10th, for each of the 10 counted rating-only shows (80 bits). CIs are a bootstrap over shows (10,000 resamples, seed 53). The bar was fixed in D-145 before running: the CI's low end at least 0.6 for quadratic-weighted kappa and at least 80% for laugh / no-laugh agreement.
+
+| Measure | Value | 95% CI | CI low end | Bar | Met | Majority baseline |
+|---|---|---|---|---|---|---|
+| Kappa | 0.55 | 0.34 to 0.67 | 0.34 | 0.6 | no | 0.00 |
+| Agreement | 70% | 59% to 78% | 59% | 80% | no | 57.5% |
+| First 5 shows: kappa | 0.32 | -0.00 to 0.58 | | | reported only | |
+| First 5 shows: agreement | 65% | 45% to 80% | | | reported only | |
+
+Rated (rows) against predicted (columns): rated 0: 35, 10, 1, 0; rated 1: 13, 8, 7, 0; rated 2: 0, 2, 2, 2; rated 3: none. 6 bits rated 2, 10 predicted 2 (2 of them right), 2 predicted 3 and none rated 3. Per show kappa 0.00 to 0.76, agreement 25% to 88%. Agreement by bit position (of 10): 10, 6, 4, 7, 5, 8, 7, 9.
+
+**Reading.** **Fail on both bars**, so the keys stay the reward (D-145). The map beats "always rate 0" on the point estimates but not clearly on agreement. No ceiling: the operator's blind re-rate of 15 bits was not done. Depends on one viewer, 10 shows, and a level-3 rule no data could check.
+
+How to run it: `python -m sim.face_reward --record` (needs the 10 logs in `data/sessions/`).

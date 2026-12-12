@@ -2,7 +2,7 @@
 
 **Where it fits:** the bit reward. Today the operator presses a key to rate each bit (D-136). D-145 lets a webcam read the
 operator's face instead, so they can just watch. **Used in:** the backend's per-bit reward, Exp 53, and the rating-only shows.
-Nothing here is live until Exp 53 passes. Terms are in the [glossary](glossary.md).
+Exp 53 failed, so nothing here is live. Terms are in the [glossary](glossary.md).
 
 ## The idea
 
@@ -47,6 +47,8 @@ after seeing the data and costs about a quarter of laugh windows. Why: [D-146](.
 3. **Level.** Levels 0 to 2 come from two small logistic fits to the operator's own ratings. Level 3 is a fixed rule: a laugh run of 2 s or more. No bit has been rated 3, so the rule can't be checked yet. Reward is level / 3.
 
 Exp 53 scores this leave-one-show-out. The features and constants were fixed before it, with no agreement computed on real logs. Why: [D-145](../agent/decisions-detail.md#d-145).
+
+**Result (Exp 53, 2026-12-11): it failed.** On 10 shows (80 bits) the map's level matched the operator's rating with weighted kappa 0.55 and agreed on laugh or no laugh for 70% of bits. The low ends of the confidence intervals, which are what count, were 0.34 (bar 0.6) and 59% (bar 80%). Always guessing "no laugh" scores 57%. So the keys stay the reward and the face is not used as one. We did not measure how well the operator agrees with themselves, so we can't say whether the bar was reachable.
 
 ## Where the smile score comes from
 
