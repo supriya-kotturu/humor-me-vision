@@ -80,3 +80,12 @@ export function summarizeWindow(frames: FaceFrame[], startMs: number, endMs: num
     present: true,
   };
 }
+
+// A frame copy (createImageBitmap) can fail once under memory pressure, e.g. while the writer holds most of the GPU.
+// Skip that frame; give up only after failures with no success for this long, so one bad frame doesn't end the
+// show's face rows (live show 54ab8d6071e7 lost bits 4 to 8 to a single failure).
+export const GRAB_GIVE_UP_MS = 3000;
+export function grabFailed(failingSince: number | null, now: number): { failingSince: number; giveUp: boolean } {
+  const since = failingSince ?? now;
+  return { failingSince: since, giveUp: now - since >= GRAB_GIVE_UP_MS };
+}

@@ -199,3 +199,9 @@ const sp2 = await import("../src/app/setupPresets.ts");
 assert.equal(sp2.FACE_LIMITS.length, 4);
 assert.ok(sp2.FACE_LIMITS.some((l) => /talk/.test(l)), "the talking limit (Exp 54 bar b) is stated");
 console.log("face limits ok");
+
+const fw2 = await import("../src/app/faceWindow.ts");
+assert.deepEqual(fw2.grabFailed(null, 1000), { failingSince: 1000, giveUp: false }); // one bad frame is skipped
+assert.equal(fw2.grabFailed(1000, 1000 + fw2.GRAB_GIVE_UP_MS - 1).giveUp, false);
+assert.equal(fw2.grabFailed(1000, 1000 + fw2.GRAB_GIVE_UP_MS).giveUp, true); // 3 s of failures in a row stops it
+console.log("frame retry ok");

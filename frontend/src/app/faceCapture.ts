@@ -1,4 +1,4 @@
-import { summarizeWindow, takeWindow, type FaceRow, type StampedFrame } from "./faceWindow";
+import { grabFailed, summarizeWindow, takeWindow, type FaceRow, type StampedFrame } from "./faceWindow";
 import type { WorkerIn, WorkerOut } from "./face.worker";
 
 export type FaceDelegate = "CPU" | "GPU";
@@ -105,6 +105,7 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
   let cameraGaps = 0;
   let frameAt = performance.now();
   let inGap = false;
+  let grabFailingSince: number | null = null; // first failed frame copy since the last good one
   let inFlight = false; // one frame at a time: a queue would only add lag behind a slow model
   let sentAt = 0;
   let lastTime = -1;
@@ -162,8 +163,13 @@ export async function startFaceCapture(delegate: FaceDelegate, sinks: FaceSinks)
       if (stopped) return bitmap.close();
       post({ type: "frame", bitmap, capturedAt, ts: performance.now() }, [bitmap]);
       mainCosts.push(performance.now() - began);
+      grabFailingSince = null;
     } catch (error) {
-      fail(error);
+      inFlight = false; // nothing reached the worker, so the next tick may try again
+      dropped++;
+      const g = grabFailed(grabFailingSince, performance.now());
+      grabFailingSince = g.failingSince;
+      if (g.giveUp) fail(error);
     }
   }, FRAME_MS);
 
