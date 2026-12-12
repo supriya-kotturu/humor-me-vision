@@ -50,3 +50,12 @@ export const PRESENCE_TEXT: Record<Presence, string> = {
   partial: "Face found only part of the time: check the light and sit in the middle of the frame",
   missing: "Face not found: check the light and sit in the middle of the frame",
 };
+
+// During the show: has the camera stopped seeing a face? Rows can keep coming with no face in them (another app or the
+// OS took the camera and Chrome sends blank frames), or stop coming at all; both read as no face since the last one
+// seen (live show 56e3b8290677 lost the face at 2:36 with no error, and nobody knew until the show ended).
+export const FACE_LOST_S = 10;
+export function faceLost(lastSeenMs: number | null, sinceMs: number, nowMs: number): boolean {
+  return nowMs - (lastSeenMs ?? sinceMs) >= FACE_LOST_S * 1000;
+}
+export const FACE_LOST_TEXT = "No face for 10 s: check the camera, its shutter, or another app using it";

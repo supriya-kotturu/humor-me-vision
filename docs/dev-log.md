@@ -341,6 +341,12 @@ Later, during the 90k extension run:
 - **Determinism checks** (`md5sum` of outputs) made refactors safe.
 - **Don't print transcript text in tooling output**: masked shapes and counts were enough to debug most issues.
 
+## 2026-12-11 · The camera stopped seeing a face mid-show and nothing said so
+- **Symptom:** in live show `56e3b8290677`, face rows kept arriving at 10 a second, but from 2:36 to the end every row was "no face" (smile 0). The operator watched and rated every bit and found out only after the show.
+- **Cause:** not certain. The switch from face to no face was abrupt and permanent, with no error, which fits Chrome delivering blank frames after another app, the OS or a shutter took the camera. The "Face found" status only runs while the show gets ready.
+- **Caught by:** the user, after the show.
+- **Fix:** during the show, if no face has been seen for 10 s (rows with no face, or no rows at all), a fixed line says "No face for 10 s: check the camera, its shutter, or another app using it"; it clears when a face comes back (`faceLost`, `FACE_LOST_S` in `monitorBars.ts`). Checked in headless Chrome with a fake camera (no face): the line appeared about 10 s into the show and the buttons did not move.
+
 ## 2026-12-11 · The writer copied an opener from its own "already told" list into three later bits
 - **Symptom:** in live show `4fdaa9aab355` (writer B), bits 1, 3, 4 and 7 opened with the same line ("I'm a robot, so I don't understand why humans keep asking me to explain gym memberships."), so the show felt like one connected gym bit.
 - **Cause:** each request lists `premises_already_told` so the writer avoids them. B reports its first line as the premise, so the list held that exact line, and at bit 3 B copied it instead of avoiding it, ignoring its topic. Each copy went back into the list, so bits 4 and 7 copied it too. The director only picks the style; it never touches the prompt. Nothing rejected a played-again opener.
