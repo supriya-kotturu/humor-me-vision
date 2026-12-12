@@ -49,7 +49,7 @@ def test_policies_run_table_plot():
     res = evaluate_policies.run(shows=3, seeds=2)
     assert len(res["oracle"]["lost_curve"]) == 3
     assert "LinUCB" in evaluate_policies.table(res)
-    import matplotlib
+    matplotlib = pytest.importorskip("matplotlib")    # notebook dep: root venv only
     matplotlib.use("Agg")
     assert len(evaluate_policies.plot(res).axes) == 3
 
@@ -130,6 +130,7 @@ def test_every_index_evidence_entry_resolves_to_a_section():
 
 
 def test_decisions_common_matches_the_old_setup_cell(tmp_path, monkeypatch):
+    pytest.importorskip("IPython")    # notebook dep: root venv only
     monkeypatch.syspath_prepend(str(NOTEBOOKS))
     monkeypatch.chdir(NOTEBOOKS)
     sys.modules.pop("decisions_common", None)
