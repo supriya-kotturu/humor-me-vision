@@ -11,12 +11,13 @@ const MAX_GISTS = 10;
 type Fetched = { enabled: boolean; market?: { line: string } | null; gists?: string[]; people?: Record<string, string[]>; errors?: string[] };
 export type Approved = { facts: string[]; market: string | null; gists: string[] };
 
-// The pre-show panel (D-119): the market line, one checkbox per headline gist (all unchecked), and one optional line.
+// The pre-show panel (D-119): the market line, one checkbox per headline gist, and one optional line. Everything starts
+// unchecked (D-148): ticked by default, the market line went into every bit and the writer kept using it.
 // Renders nothing when the backend has TONIGHT off or cannot be reached, so the show starts as it always did.
 export default function TonightPanel({ onChange }: { onChange: (approved: Approved | undefined) => void }) {
   const [data, setData] = useState<Fetched | null>(null);
   const [loading, setLoading] = useState(true);
-  const [useMarket, setUseMarket] = useState(true);
+  const [useMarket, setUseMarket] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [fact, setFact] = useState("");
   const [verdict, setVerdict] = useState("");
