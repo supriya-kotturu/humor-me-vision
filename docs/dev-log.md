@@ -341,6 +341,15 @@ Later, during the 90k extension run:
 - **Determinism checks** (`md5sum` of outputs) made refactors safe.
 - **Don't print transcript text in tooling output**: masked shapes and counts were enough to debug most issues.
 
+## 2026-12-11 · Known limitation: the screen can go black and the camera drop mid-show (likely GPU memory)
+- **Symptom:** in live show `d165aa486faa`, about 3 s after a bit rating, every camera frame copy failed ("The ImageBitmap could not be allocated."), the face reading stopped after #26's 3 s limit, and the screen went black; the show was then aborted. The same copy error ended the face reading in `54ab8d6071e7`.
+- **Cause:** likely, not proven: Chrome's graphics process ran out of GPU memory and crashed, taking the video feed with it. The writer model in Ollama holds about 6.1 of the card's 8.2 GB, and Chrome and Windows share the rest. Windows logged no driver reset at that time. In `54ab8d6071e7` the failure came as the writer started a bit; in `d165aa486faa` the writer was idle.
+- **Caught by:** the user, live (2 of about 30 face-on shows).
+- **Not fixed: a known limitation (user decision 2026-12-11, judged rare).** Where to look if it comes back:
+  1. **Free GPU memory (most likely fix).** Ollama reserves room for `OLLAMA_NUM_PARALLEL=3` requests of `OLLAMA_CONTEXT_LENGTH=8192` tokens each; a writer request is about 1,000 tokens, so 4,096 would likely free 1 to 2 GB. Measure `nvidia-smi` memory before and after, and check no prompt is cut. Settings: the `ollama serve` environment (D-109 for why the writer has the whole GPU).
+  2. **Recover in the page.** `frontend/src/app/faceCapture.ts` stops after 3 s of failed copies (`grabFailed`, `GRAB_GIVE_UP_MS` in `faceWindow.ts`); it could reopen the camera a few seconds later instead. This limits the damage but does not stop Chrome's crash.
+  3. **Confirm the cause first.** Open `chrome://gpu` after it happens and read "Log Messages" for a GPU process crash, and check `nvidia-smi` while a show runs.
+
 ## 2026-12-11 · The camera stopped seeing a face mid-show and nothing said so
 - **Symptom:** in live show `56e3b8290677`, face rows kept arriving at 10 a second, but from 2:36 to the end every row was "no face" (smile 0). The operator watched and rated every bit and found out only after the show.
 - **Cause:** not certain. The switch from face to no face was abrupt and permanent, with no error, which fits Chrome delivering blank frames after another app, the OS or a shutter took the camera. The "Face found" status only runs while the show gets ready.

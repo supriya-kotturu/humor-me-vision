@@ -116,3 +116,9 @@ Why and what was rejected: [D-145](../agent/decisions-detail.md#d-145).
 ## The guided face check (Exp 54)
 
 The check page holds 14 cues for 5 s each, twice, and posts the numbers once to `POST /face-check`; the backend logs them under `data/face-checks/`. Why: [D-146 addendum](../agent/decisions-detail.md#d-146).
+
+## Known limits
+
+- Smiling while talking reads as a smile, a yawn reads as a smile, and a hand over the mouth hides it (Exp 54).
+- Rarely, the screen goes black and the camera drops mid-show. It is most likely Chrome running out of GPU memory, since the writer model holds most of the card. It happened in 2 of about 30 face-on shows and is not fixed. Where to look: the [dev log](../dev-log.md) entry of 2026-12-11.
+
