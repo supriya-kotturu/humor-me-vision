@@ -341,6 +341,12 @@ Later, during the 90k extension run:
 - **Determinism checks** (`md5sum` of outputs) made refactors safe.
 - **Don't print transcript text in tooling output**: masked shapes and counts were enough to debug most issues.
 
+## 2026-12-11 · One failed frame copy ended a show's face rows
+- **Symptom:** in live show `54ab8d6071e7`, at 3:08 (end of bit 3), the page said "Face reading stopped (Failed to execute 'createImageBitmap' on 'Window': The ImageBitmap could not be allocated.)". No face rows after that; the show could not count.
+- **Cause:** `faceCapture.ts` treated any frame-copy error as fatal and stopped capture. The copy itself failed once inside Chrome, most likely under GPU memory pressure (the writer model holds about 6.1 of the card's 8.2 GB); not confirmed, since Chrome's own GPU use isn't visible from outside. Not a leak: each bitmap is closed in the worker, and one frame is in flight at a time.
+- **Caught by:** the user, live.
+- **Fix:** a failed copy now skips that frame (counted in `dropped`) and the next tick tries again; capture stops only after 3 s of failures with no success (`grabFailed`, `GRAB_GIVE_UP_MS` in `faceWindow.ts`). Checked in headless Chrome by making the copy fail on purpose: 1 s of failures (16 frames) kept it running; 4.5 s stopped it with the same message.
+
 ## 2026-12-09 · Worktree cleanup removed the running server's tree, next to junctions into the real data
 - **Symptom:** a cleanup loop meant to keep two worktrees (the servers' and an open PR's) removed them too. Git deleted part of the servers' tree (`backend/app` among it) before stopping at a file the running server had locked.
 - **Cause:** the loop skipped names with `case "$w" in live-main|...`, but this shell's `ls` prints folders with a trailing `/` (`live-main/`), so nothing matched. Worse, worktrees here hold junctions (`data/sessions`, `data/face-checks`, `frontend/node_modules`) that point at the main checkout's real folders, so a recursive delete that followed them could wipe the session logs.
