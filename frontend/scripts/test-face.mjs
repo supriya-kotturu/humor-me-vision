@@ -205,3 +205,10 @@ assert.deepEqual(fw2.grabFailed(null, 1000), { failingSince: 1000, giveUp: false
 assert.equal(fw2.grabFailed(1000, 1000 + fw2.GRAB_GIVE_UP_MS - 1).giveUp, false);
 assert.equal(fw2.grabFailed(1000, 1000 + fw2.GRAB_GIVE_UP_MS).giveUp, true); // 3 s of failures in a row stops it
 console.log("frame retry ok");
+
+const mb2 = await import("../src/app/monitorBars.ts");
+assert.equal(mb2.faceLost(null, 0, 9_999), false); // no face yet, but under 10 s since capture started
+assert.equal(mb2.faceLost(null, 0, 10_000), true); // rows that never had a face, or stopped coming
+assert.equal(mb2.faceLost(50_000, 0, 59_999), false);
+assert.equal(mb2.faceLost(50_000, 0, 60_000), true); // 10 s since the last face seen
+console.log("face lost ok");

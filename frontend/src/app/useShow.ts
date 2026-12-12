@@ -7,7 +7,7 @@ import { median, readoutText, summarizeBit } from "./smileReadout";
 import { parseEnd, ratedBits, type EndBit, type EndSummary, type FaceSample, type Span } from "./endCharts";
 import { startFaceCapture, type FaceDelegate, type FaceHandle, type FaceStats } from "./faceCapture";
 import type { FaceRow } from "./faceWindow";
-import { presenceState, PRESENCE_WINDOW_S, type Presence } from "./monitorBars";
+import { faceLost, presenceState, PRESENCE_WINDOW_S, type Presence } from "./monitorBars";
 
 const WS_URL = "ws://localhost:8000/ws";
 const FLASH_MS = 700;
@@ -110,6 +110,10 @@ export function useShow() {
   // Whether a face is being found, from the last few seconds of rows; shown while the show gets ready, in both views.
   const [presence, setPresence] = useState<Presence>("missing");
   const recent = useRef<{ t: number; present: boolean }[]>([]);
+  // Mid-show: no face for FACE_LOST_S, from this tab's clock, so rows that stop coming count as no face too.
+  const [faceMissing, setFaceMissing] = useState(false);
+  const lastSeen = useRef<number | null>(null);
+  const lostTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const monitorOn = useRef(false);
   const faceHandle = useRef<FaceHandle | null>(null);
   const faceToken = useRef(0);
@@ -124,6 +128,10 @@ export function useShow() {
     setMonitor(null);
     recent.current = [];
     setPresence("missing");
+    if (lostTimer.current) clearInterval(lostTimer.current);
+    lostTimer.current = null;
+    lastSeen.current = null;
+    setFaceMissing(false);
     setFaceOn(false);
     setFaceStats(null);
   }, []);
@@ -147,6 +155,7 @@ export function useShow() {
       contextRef.current?.close();
       if (flashTimer.current) clearTimeout(flashTimer.current);
       if (ratingTimer.current) clearTimeout(ratingTimer.current);
+      if (lostTimer.current) clearInterval(lostTimer.current);
     },
     [],
   );
@@ -236,6 +245,7 @@ export function useShow() {
           onRow: (row) => {
             if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(row));
             if (smile.current.bit !== null) smile.current.rows.push(row);
+            if (row.present) lastSeen.current = Date.now();
             recent.current = [...recent.current.filter((r) => r.t > row.t - PRESENCE_WINDOW_S), { t: row.t, present: row.present }];
             setPresence(presenceState(recent.current.map((r) => r.present)));
             if (monitorOn.current) setMonitor({ row, bitMean: summarizeBit(smile.current.rows)?.mean ?? null });
@@ -263,6 +273,10 @@ export function useShow() {
               stop.setLandmarks(monitorOn.current);
               setFaceView({ stream: stop.stream, contours: stop.contours });
               setFaceOn(true);
+              const since = Date.now();
+              lastSeen.current = null;
+              if (lostTimer.current) clearInterval(lostTimer.current);
+              lostTimer.current = setInterval(() => setFaceMissing(faceLost(lastSeen.current, since, Date.now())), 1000);
             } else stop();
           },
           (error) => {
@@ -506,6 +520,6 @@ export function useShow() {
   return {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
     paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary, sendView,
-    monitor, faceView, landmarks, setMonitorOn, presence,
+    monitor, faceView, landmarks, setMonitorOn, presence, faceMissing,
   };
 }
