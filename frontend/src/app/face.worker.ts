@@ -1,5 +1,5 @@
 import { FaceLandmarker, FilesetResolver } from "@mediapipe/tasks-vision";
-import { gazeAway, headPose, NO_FACE, type FaceFrame } from "./faceWindow";
+import { gazeAway, headPose, mouthGeometry, NO_FACE, type FaceFrame } from "./faceWindow";
 
 export type WorkerIn =
   | { type: "init"; model: string; wasm: string; delegate: "CPU" | "GPU" }
@@ -21,12 +21,13 @@ const ctx = self as unknown as {
 let landmarker: FaceLandmarker | null = null;
 let withLandmarks = false;
 
-function toFrame(categories: { categoryName: string; score: number }[] | undefined, matrix?: ArrayLike<number>): FaceFrame {
+function toFrame(categories: { categoryName: string; score: number }[] | undefined, matrix?: ArrayLike<number>, geo?: ReturnType<typeof mouthGeometry>): FaceFrame {
   if (!categories) return { ...NO_FACE, present: false };
   const score = (name: string) => categories.find((c) => c.categoryName === name)?.score ?? 0;
   const pair = (name: string) => (score(`${name}Left`) + score(`${name}Right`)) / 2;
   return {
     ...(matrix ? headPose(matrix) : { yaw: 0, pitch: 0 }),
+    ...(geo ?? { geo_width: 0, geo_lift: 0, geo_open: 0 }),
     brow_down: pair("browDown"),
     frown: pair("mouthFrown"),
     press: pair("mouthPress"),
@@ -71,7 +72,12 @@ ctx.onmessage = async ({ data }) => {
     ctx.postMessage({
       type: "result",
       capturedAt: data.capturedAt,
-      frame: toFrame(result.faceBlendshapes[0]?.categories, result.facialTransformationMatrixes[0]?.data),
+      // Computed here whether or not the debug view is on; only these three numbers leave, never the points (D-147).
+      frame: toFrame(
+        result.faceBlendshapes[0]?.categories,
+        result.facialTransformationMatrixes[0]?.data,
+        face && mouthGeometry(face, data.bitmap.width, data.bitmap.height),
+      ),
       ms: performance.now() - began,
       ...(landmarks ? { landmarks } : {}),
     });
