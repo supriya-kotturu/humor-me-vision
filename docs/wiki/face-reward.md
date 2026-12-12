@@ -38,6 +38,16 @@ We kept smile as built. Smiling while talking reads as a smile, and that is a kn
 most 3% of smiling rows, so it barely touches Exp 53's data. If it ever matters, a jaw-movement gate is the fallback; it was chosen
 after seeing the data and costs about a quarter of laugh windows. Why: [D-146](../agent/decisions-detail.md#d-146).
 
+## How a bit's face becomes a level
+
+`backend/app/face.py` (PR 5, built before Exp 53 and not live). It takes the face rows of one show and does three things.
+
+1. **Baseline.** Median smile and squint of the first 20 s with a face. If that window is mostly empty, or the viewer was already smiling, it uses the whole show's median instead and says so.
+2. **Features per bit.** For each bit's audio plus 3 s: mean and peak smile above baseline, the share of rows over the smile line, how many times a smile started, how many of those rows also squint, a **neighbour delta** (this bit against the bits next to it, for a smile that fades over a show), and the longest **laugh run**. A bit with a face in under 70% of its rows gets none.
+3. **Level.** Levels 0 to 2 come from two small logistic fits to the operator's own ratings. Level 3 is a fixed rule: a laugh run of 2 s or more. No bit has been rated 3, so the rule can't be checked yet. Reward is level / 3.
+
+Exp 53 scores this leave-one-show-out. The features and constants were fixed before it, with no agreement computed on real logs. Why: [D-145](../agent/decisions-detail.md#d-145).
+
 ## Where the smile score comes from
 
 With "Show my smile after I rate" ticked, a line under the rating prompt reads, for example,
@@ -52,7 +62,7 @@ With "Show my smile after I rate" ticked, a line under the rating prompt reads, 
 | `s of face` | How many rows had a face, times 0.1 s: how much the numbers stand on. |
 | `earlier bits` | The median of the earlier bits' averages in this show, so a bit can be read against your own level tonight. |
 
-It is a raw number, not a rating: there is no per-show baseline and no learned map yet (PR 5 and Exp 53). It shows only
+It is a raw number, not a rating: there is no per-show baseline and no learned map yet (built in PR 5, scored in Exp 53). It shows only
 once the bit's rating window has closed and stays up through the next bit, so it can never steer the rating it sits
 next to.
 
