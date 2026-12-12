@@ -111,7 +111,9 @@ def bit_path(directory: pathlib.Path, show: int, arm: str, bit: int) -> pathlib.
 def write_bit(gen, check, plan: dict, arm: str, bit: int) -> dict:
     """One bit through the show's path: the writer's calls, the safety check on every line, then `_pick_thread` with
     the show's own played lines when the arm uses the distinct pick. The thread played is told to the generator.
-    Simplification: the thread's own lines are what counts as played, even where a rejected line would be borrowed."""
+    Simplification: the thread's own lines are what counts as played, even where a rejected line would be borrowed.
+    It models Exp 43's arms, which predate the duplicate guard (D-129 addendum): no `heard` is passed, so these picks
+    are the pre-guard rule. A replay of a live show logged with `opener_guard` must drop the `set_aside` items instead."""
     ctx, mode = plan["context"], plan["modes"][bit]
     start = time.perf_counter()
     failure, lost, batches = None, [], []

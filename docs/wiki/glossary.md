@@ -42,6 +42,7 @@ laughs. A crowd-work exchange (banter with the audience) counts as its own bit.
 | **Gist-v2** | The longer news summary used only to build training data: 2 to 3 plain sentences that keep the names (people, companies, shows, teams) from the headline. The live show keeps the shorter, nameless gist-v1 (D-132) | Past 30 days of headlines |
 | **S2** | The planned second SFT-only writer: the same recipe as S, trained on new data with a topic on every bit and capped openers (D-132, Exp 44) | S2e1 against A (the base) isolates the varied SFT; S was trained on different data, so it is not compared |
 | **Distinct pick** | Choosing, among the threads tied on passing jokes, the one that overlaps least with the bits already played; ties stay random. Off unless `DISTINCT_PICK=1` (D-129) | `pick_rule: distinct-v1` in the log |
+| **Duplicate guard** | Never playing a bit whose opening line the room already heard this show, word for word, as long as a fresh opening line passed the safety check. Always on (D-129 addendum) | `opener_guard: repeat-opener-v1` in `show_start`; a set-aside line has `set_aside` in its `candidates` item |
 | **Hook** | The memorable image or phrase in a bit that a callback can return to | Stored paraphrased, never quoted |
 | **Crowd work / banter** | Talking with the audience; its own bit type | Roasts aimed at the bot: concede and escalate (invariant 4) |
 | **Laugh level** | 0 none · 1 chuckle · 2 laugh · 3 big laugh/applause | Transcript labels, sim, live detector |

@@ -17,6 +17,7 @@ from app.safety import STANDARD_AGES
 DATA = pathlib.Path(__file__).resolve().parent / "material"
 SHEET_ID = "character-v1"
 LIST_ID = "topics-v1"
+ADULT_VENUE = "bar"  # adult (bar and night-life) topics are drawn only in this venue, as in S2's training pool
 LIST_ID_V2 = "topics-v2"  # D-132's list; the everyday variant (D-134) reads it, the other variants still read topics-v1
 FACTS_PER_BIT = 2
 CHARACTER_EVERY = 3  # bits 1, 4, 7 take a topic from the robot's own life (`from: character`), the rest an everyday one
@@ -87,7 +88,7 @@ class ShowMaterial:
         of STANDARD_AGES, the rule S2's training pool uses (sim/s2_data.py); a work event once got two bar bits.
         The facts are the least used this show, ties broken by the seeded order; the topic variant draws none."""
         want = CHARACTER if bit % CHARACTER_EVERY == 1 and self.variant != EVERYDAY_ONLY else EVERYDAY
-        eligible = [(t, src) for t, adult, src in self.topics if not adult or (venue == "bar" and age in STANDARD_AGES)]
+        eligible = [(t, src) for t, adult, src in self.topics if not adult or (venue == ADULT_VENUE and age in STANDARD_AGES)]
         fresh = [(t, src) for t, src in eligible if normalise(t) not in self.history and t not in self._topic_plays]
         recycled = not fresh
         if recycled:
