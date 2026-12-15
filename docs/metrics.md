@@ -1417,6 +1417,28 @@ Rated (rows) against predicted (columns): rated 0: 35, 10, 1, 0; rated 1: 13, 8,
 
 How to run it: `python -m sim.face_reward --record` (needs the 10 logs in `data/sessions/`).
 
+## Our geometric smile against MediaPipe's (Exp 56)
+
+Two new runs of the guided check (2026-12-15), with the D-147 ratios logged. Each score gets its own line: neutral's 95th
+percentile of that score in the same run. Same bars as Exp 54. `geo_lift` was the primary score, chosen before the data.
+
+| Score | (a) slight smile above (bar at least 90%), run 1 / 2 | (b) talking above (bar at most 10%), run 1 / 2 | Both bars, both runs |
+|---|---|---|---|
+| MediaPipe `smile` | 95% / 100% | 35% / 42% | no |
+| `geo_lift`, corner height (primary) | 100% / 100% | 79% / 66% | no |
+| `geo_width`, mouth width over cheek width (secondary) | 92% / 100% | 2% / 6% | **yes** |
+| `lift_upper` (post hoc) | 85% / 100% | 14% / 0% | no |
+
+Paired, on talking (same resampled blocks): MediaPipe minus `geo_width` is +0.33 (CI +0.13 to +0.55) and +0.35 (+0.24 to +0.54).
+MediaPipe minus `geo_lift` is -0.44 and -0.24, both CIs below 0.
+
+**Reading.** Corner height fails because it is measured from the middle of the open mouth, so talking lifts it. Mouth width
+separates slight smile from talking on this face, and loses no slight smiles against MediaPipe. It was the backup score, the
+talking share was above the bar in round 1 of both runs (15%, 25%), and a head turn can drop a smile below its line. It
+changes nothing in the reward.
+
+How to run it: `python -m sim.face_geo --record` (needs the two local logs in `data/face-checks/`).
+
 ## Which features carry the face map's signal? (Exp 55, exploratory)
 
 **Exploratory and post hoc: decides nothing.** Exp 53 failed its gate and that stands. Same 80 bits and protocol as Exp 53; bootstrap over shows (10,000 resamples, seed 55) with the same resampled shows for every variant, so each change from the full model is paired. The level-3 rule stays on in every variant.

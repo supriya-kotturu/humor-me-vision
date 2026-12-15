@@ -71,7 +71,13 @@ next to.
 
 ## Our own smile measure (D-147)
 
-Where it fits: Exp 56 compares MediaPipe's smile score with one we compute ourselves, on the same bars as Exp 54. The worker already gets 478 face landmarks; from six of them it makes three ratios, each divided by the face's size so distance from the camera cancels. `geo_lift` is how far the mouth corners sit above the middle of the lips (a smile is positive, a frown negative); it is the main score, because talking opens the mouth but should move the corners little. `geo_width` (mouth width over cheek width) is reported beside it, and `geo_open` (how open the lips are) is a check on talking. They are logged like the other numbers, per 100 ms window. Nothing is analysed yet, and the reward does not use them. Why: [D-147](../agent/decisions-detail.md#d-147).
+Where it fits: Exp 56 compares MediaPipe's smile score with one we compute ourselves, on the same bars as Exp 54. The worker already gets 478 face landmarks; from six of them it makes three ratios, each divided by the face's size so distance from the camera cancels. `geo_lift` is how far the mouth corners sit above the middle of the lips (a smile is positive, a frown negative); it is the main score, because talking opens the mouth but should move the corners little. `geo_width` (mouth width over cheek width) is reported beside it, and `geo_open` (how open the lips are) is a check on talking. They are logged like the other numbers, per 100 ms window. The reward does not use them. Why: [D-147](../agent/decisions-detail.md#d-147).
+
+**What Exp 56 found (2026-12-15).** Two new face checks, same bars as Exp 54. `geo_lift` failed: talking read above neutral in
+79% and 66% of windows, worse than MediaPipe (35%, 42%). The reason is in the formula: it measures the corners from the middle
+of the inner lips, and that middle drops when the jaw opens. `geo_width` passed both bars in both runs (slight smile 92%, 100%;
+talking 2%, 6%). It was the backup score, and a head turn narrows it, so this is a finding, not a new reward. Numbers:
+[metrics.md](../metrics.md#our-geometric-smile-against-mediapipes-exp-56).
 
 ## The end-of-show smile chart
 
