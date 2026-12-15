@@ -1421,20 +1421,21 @@ How to run it: `python -m sim.face_reward --record` (needs the 10 logs in `data/
 
 Two new runs of the guided check (2026-12-15), with the D-147 ratios logged. Each score gets its own line: neutral's 95th
 percentile of that score in the same run. Same bars as Exp 54. `geo_lift` was the primary score, chosen before the data.
+The ranges resample the neutral line too; a bar is met only when the whole range clears it.
 
-| Score | (a) slight smile above (bar at least 90%), run 1 / 2 | (b) talking above (bar at most 10%), run 1 / 2 | Both bars, both runs |
+| Score | (a) slight smile above (bar at least 90%), run 1 / 2 | (b) talking above (bar at most 10%), run 1 / 2 | Outcome |
 |---|---|---|---|
-| MediaPipe `smile` | 95% / 100% | 35% / 42% | no |
-| `geo_lift`, corner height (primary) | 100% / 100% | 79% / 66% | no |
-| `geo_width`, mouth width over cheek width (secondary) | 92% / 100% | 2% / 6% | **yes** |
-| `lift_upper` (post hoc) | 85% / 100% | 14% / 0% | no |
+| MediaPipe `smile` | 95% / 100% | 35% (16–72%) / 42% (25–79%) | missed |
+| `geo_lift`, corner height (primary) | 100% / 100% | 79% (66–90%) / 66% (40–88%) | missed |
+| `geo_width`, mouth width over cheek width (secondary) | 92% (78–100%) / 100% | 2% (0–21%) / 6% (0–18%) | inconclusive |
+| `lift_upper` (post hoc) | 85% / 100% | 14% / 0% | inconclusive |
 
-Paired, on talking (same resampled blocks): MediaPipe minus `geo_width` is +0.33 (CI +0.13 to +0.55) and +0.35 (+0.24 to +0.54).
-MediaPipe minus `geo_lift` is -0.44 and -0.24, both CIs below 0.
+Paired, on talking (same resampled blocks): MediaPipe minus `geo_width` is +0.33 (+0.12 to +0.60) and +0.36 (+0.21 to +0.70).
+MediaPipe minus `geo_lift` is -0.44 and -0.24, both ranges below 0.
 
 **Reading.** Corner height fails because it is measured from the middle of the open mouth, so talking lifts it. Mouth width
-separates slight smile from talking on this face, and loses no slight smiles against MediaPipe. It was the backup score, the
-talking share was above the bar in round 1 of both runs (15%, 25%), and a head turn can drop a smile below its line. It
+mistakes talking for a smile far less often than MediaPipe, with no clear loss of slight smiles, but its range still
+crosses the 10% bar. It was the backup score, and in run 1 a head turn can drop a slight smile below its line. It
 changes nothing in the reward.
 
 How to run it: `python -m sim.face_geo --record` (needs the two local logs in `data/face-checks/`).

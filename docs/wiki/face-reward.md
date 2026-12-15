@@ -75,9 +75,9 @@ Where it fits: Exp 56 compares MediaPipe's smile score with one we compute ourse
 
 **What Exp 56 found (2026-12-15).** Two new face checks, same bars as Exp 54. `geo_lift` failed: talking read above neutral in
 79% and 66% of windows, worse than MediaPipe (35%, 42%). The reason is in the formula: it measures the corners from the middle
-of the inner lips, and that middle drops when the jaw opens. `geo_width` passed both bars in both runs (slight smile 92%, 100%;
-talking 2%, 6%). It was the backup score, and a head turn narrows it, so this is a finding, not a new reward. Numbers:
-[metrics.md](../metrics.md#our-geometric-smile-against-mediapipes-exp-56).
+of the inner lips, and that middle drops when the jaw opens. `geo_width` read talking as a smile in only 2% and 6% of windows,
+clearly better than MediaPipe, but with so few windows its range still crosses the 10% bar, so it has not passed. It was the
+backup score and a head turn narrows it, so this is a finding, not a new reward. Numbers: [metrics.md](../metrics.md#our-geometric-smile-against-mediapipes-exp-56).
 
 ## The end-of-show smile chart
 

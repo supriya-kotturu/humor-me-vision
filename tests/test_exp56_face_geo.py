@@ -39,11 +39,54 @@ def test_geo_lift_passes_where_mediapipe_reads_talking_as_a_smile(check_dir):
     write_check(check_dir / "a.jsonl")
     r = fg.run(["a"], 95, 0.9, 0.1, "k")
     smile, lift = r["runs"]["a"]["scores"]["smile"], r["runs"]["a"]["scores"]["geo_lift"]
-    assert smile["bars"]["a"]["passes"] and not smile["bars"]["b"]["passes"] and smile["bars"]["b"]["share"] == 1.0
-    assert lift["passes_both"] and lift["bars"]["b"]["share"] == 0.0
-    assert {k: v for k, v in r["passes_both_in_every_run"].items() if k != "lift_upper"} == {"smile": False, "geo_lift": True, "geo_width": True}
+    assert smile["bars"]["a"]["outcome"] == "met" and smile["bars"]["b"]["outcome"] == "missed" and smile["bars"]["b"]["share"] == 1.0
+    assert lift["outcome"] == "met" and lift["bars"]["b"]["share"] == 0.0
+    assert {k: v for k, v in r["outcome"].items() if k != "lift_upper"} == {"smile": "missed", "geo_lift": "met", "geo_width": "met"}
     talk = r["runs"]["a"]["paired"]["talking_smile_minus_geo_lift"]
     assert talk["diff"] == 1.0 and talk["ci95_block"][0] > 0
+
+
+def test_outcome_reads_the_interval_not_the_point():
+    assert fg.outcome([0.92, 1.0], 0.9, at_least=True) == "met"
+    assert fg.outcome([0.78, 1.0], 0.9, at_least=True) == "inconclusive"   # point 92% would have "passed"
+    assert fg.outcome([0.5, 0.85], 0.9, at_least=True) == "missed"
+    assert fg.outcome([0.0, 0.08], 0.1, at_least=False) == "met"
+    assert fg.outcome([0.01, 0.14], 0.1, at_least=False) == "inconclusive"
+    assert fg.outcome([0.2, 0.5], 0.1, at_least=False) == "missed"
+    assert fg.combine(["met", "inconclusive"]) == "inconclusive" and fg.combine(["met", "missed", "inconclusive"]) == "missed"
+
+
+def test_per_round_shares_average_to_the_pooled_share(check_dir):
+    write_check(check_dir / "a.jsonl")
+    for v in fg.run(["a"], 95, 0.9, 0.1, "k")["runs"]["a"]["scores"].values():
+        for b in v["bars"].values():
+            assert abs(sum(b["per_round"].values()) / 2 - b["share"]) < 1e-3
+
+
+def test_paired_diff_is_the_observed_difference(check_dir):
+    write_check(check_dir / "a.jsonl")
+    run = fg.run(["a"], 95, 0.9, 0.1, "k")["runs"]["a"]
+    sc, p = run["scores"], run["paired"]
+    assert p["talking_smile_minus_geo_width"]["diff"] == round(sc["smile"]["bars"]["b"]["share"] - sc["geo_width"]["bars"]["b"]["share"], 3)
+
+
+def test_the_neutral_line_is_resampled(check_dir):
+    # one high neutral second out of 8 sets the line; a resample that misses it (about 1 in 3) drops the line below talking,
+    # so the talking interval must widen. With the line held fixed it would be exactly [0, 0].
+    write_check(check_dir / "a.jsonl")
+    rows = [json.loads(line) for line in (check_dir / "a.jsonl").read_text(encoding="utf-8").splitlines()]
+    cue = None
+    for r in rows:
+        if r["event"] == "cue":
+            cue = r
+        elif r["event"] == "face" and r["present"] and cue is not None:
+            if cue["cue"] == "neutral":
+                r["smile"] = 0.2 if cue["round"] == 1 and 1 <= r["t"] - cue["t0"] < 2 else 0.0
+            if cue["cue"] == "talking":
+                r["smile"] = 0.1
+    (check_dir / "a.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    b = fg.run(["a"], 95, 0.9, 0.1, "k")["runs"]["a"]["scores"]["smile"]["bars"]["b"]
+    assert b["share"] == 0.0 and b["ci95_block"] == [0.0, 1.0] and b["outcome"] == "inconclusive"
 
 
 def test_head_turn_shift_shows_foreshortened_width(check_dir):
@@ -55,6 +98,18 @@ def test_head_turn_shift_shows_foreshortened_width(check_dir):
 def test_a_check_without_geo_ratios_is_refused(check_dir):
     write_check(check_dir / "a.jsonl", geo=False)
     with pytest.raises(ValueError, match="D-147"):
+        fg.analyse("a", 95, 0.9, 0.1)
+
+
+def test_a_check_with_some_rows_lacking_geo_is_refused_not_a_keyerror(check_dir):
+    write_check(check_dir / "a.jsonl")
+    lines = (check_dir / "a.jsonl").read_text(encoding="utf-8").splitlines()
+    last = json.loads(lines[-2])
+    for k in ("geo_lift", "geo_width", "geo_open"):
+        last.pop(k, None)
+    lines[-2] = json.dumps(last)
+    (check_dir / "a.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="geo_lift"):
         fg.analyse("a", 95, 0.9, 0.1)
 
 
