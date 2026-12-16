@@ -14,6 +14,7 @@ RL course final project (demo Dec 8, 2026; presentation and report Dec 14).
 | **Safety** | Word rules, then a Claude Haiku check on every bit; caught 29 of 30 fresh offensive lines (Exp 19) |
 | **Live show** | Runs end to end: operator screen, writer, safety, voice, keys, logs; the next bit is written while the current one plays (Exp 22, Exp 31) |
 | **Not built yet** | A laugh detector that hears the room; today the operator's keys are the reward |
+| **Smile as reward (CV project)** | Reads the operator's smile from a webcam in the browser, sending only numbers, as a candidate reward. A mouth-width ratio tells a smile from talking far better than MediaPipe's score, but the smile does not yet agree with the operator well enough to replace the keys: [docs/smile-as-reward.md](docs/smile-as-reward.md) |
 | **Evidence** | Every decision: [docs/decisions.md](docs/decisions.md); every experiment, re-runnable: [notebooks/decisions.ipynb](notebooks/decisions.ipynb); charts: [notebooks/decision-plot.ipynb](notebooks/decision-plot.ipynb) |
 
 Stand-up transcripts are used **only** to learn structure, never as text the model imitates.
