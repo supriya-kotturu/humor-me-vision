@@ -14,6 +14,7 @@ RL course final project (demo Dec 8, 2026; presentation and report Dec 14).
 | **Safety** | Word rules, then a Claude Haiku check on every bit; caught 29 of 30 fresh offensive lines (Exp 19) |
 | **Live show** | Runs end to end: operator screen, writer, safety, voice, keys, logs; the next bit is written while the current one plays (Exp 22, Exp 31) |
 | **Not built yet** | A laugh detector that hears the room; today the operator's keys are the reward |
+| **Smile as reward (CV project)** | Reads the operator's smile from a webcam in the browser, sending only numbers, as a candidate reward. A mouth-width ratio tells a smile from talking far better than MediaPipe's score, but the smile does not yet agree with the operator well enough to replace the keys: [docs/smile-as-reward.md](docs/smile-as-reward.md) |
 | **Evidence** | Every decision: [docs/decisions.md](docs/decisions.md); every experiment, re-runnable: [notebooks/decisions.ipynb](notebooks/decisions.ipynb); charts: [notebooks/decision-plot.ipynb](notebooks/decision-plot.ipynb) |
 
 Stand-up transcripts are used **only** to learn structure, never as text the model imitates.
@@ -39,6 +40,22 @@ Stand-up transcripts are used **only** to learn structure, never as text the mod
 | [`notebooks/`](notebooks/decisions.ipynb) | **Decision notebooks**: `decisions.ipynb` indexes every decision; `decisions-data`, `decisions-director`, `decisions-live` and `decisions-model` re-run the experiments behind them, with claim checks | Active | [decisions.ipynb](notebooks/decisions.ipynb) |
 | [`explorer/`](explorer/README.md) | GPU batch jobs on Northeastern's Explorer cluster | rJokes labels (90k); writer training (SFT, DPO) | [README](explorer/README.md) |
 | [`references/`](references/md/README.md) | Reference papers (local only) and their markdown conversions | Local | [README](references/md/README.md) |
+
+## Tech stack
+
+| Layer | Tech | Where it is used |
+|---|---|---|
+| Operator screen | Next.js 15, React 19, TypeScript | [`frontend/`](frontend/README.md) |
+| Face reading (CV) | MediaPipe Face Landmarker (`@mediapipe/tasks-vision`, WASM) in a Web Worker; only numbers leave the browser | `frontend/src/app/face.worker.ts`, `faceWindow.ts`; results in [docs/smile-as-reward.md](docs/smile-as-reward.md) |
+| Backend | Python 3.12, FastAPI, Uvicorn, a websocket to the screen | [`backend/`](backend/README.md) (`app/main.py`, `app/show.py`) |
+| Director (RL) | LinUCB contextual bandit in NumPy | `backend/app/director.py`; compared with other policies in [`sim/`](sim/README.md) |
+| Writer | Qwen3-4B fine-tuned with SFT, then DPO; served by Ollama on the local GPU | `backend/app/llm.py`, `backend/app/writers.py` |
+| Training and labelling | PyTorch, Transformers, TRL, PEFT (LoRA), Accelerate, vLLM; Slurm jobs on Northeastern's Explorer cluster; llama.cpp to export GGUF for Ollama | [`explorer/`](explorer/README.md) |
+| Safety | Word rules, then Claude Haiku through the Anthropic SDK | `backend/app/safety.py` |
+| Voice | Kokoro TTS (with spaCy's English model), soundfile | `backend/app/tts.py` |
+| Transcript pipeline (paused) | PyMuPDF / pymupdf4llm; Gemini through an OpenAI-compatible endpoint | [`pipeline/`](pipeline/README.md) |
+| Experiments and checks | NumPy, Matplotlib, Jupyter notebooks run by nbclient, pytest | `sim/`, [`notebooks/`](notebooks/decisions.ipynb), `tests/` |
+| Environments | `venv` and `uv` (two Python envs), npm | [Setup](#setup) |
 
 ## How the pieces depend on each other
 
@@ -114,25 +131,36 @@ with the offline work. The dashed boxes are future work.
 ## Setup
 
 Prerequisites: Python 3.14 for the root (tooling) venv, **Python 3.12 for the backend venv** (Kokoro needs it; see `backend/README.md`), Node 24+,
-npm, Git. Commands below use Git Bash on Windows; on macOS/Linux replace
-`.venv/Scripts/python` with `.venv/bin/python`.
+npm, Git.
+
+The commands below work as typed in **zsh** and bash. On Windows (Git Bash or zsh), drives are `/d/...`, not `/mnt/d/...`,
+and the venv's Python is `.venv/Scripts/python`; on macOS and Linux use `.venv/bin/python` instead, and `python3.14` in place of `py -3.14`. The blocks have no `#`
+comments, because interactive zsh does not treat `#` as a comment unless `setopt interactivecomments` is on.
 
 There are **two Python environments** on purpose: the pipeline needs PDF tooling, the
 backend needs a web server, and keeping them apart stops dependency conflicts.
 
+1. Tooling env (pipeline and scripts), at the repo root:
+
 ```sh
-# 1. Tooling env (pipeline + scripts) at the repo root
 py -3.14 -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
+```
 
-# 2. Backend env: Python 3.12, plus spaCy's English model (steps and why in backend/README.md)
+2. Backend env: Python 3.12, plus spaCy's English model (steps and why in `backend/README.md`). After copying `sample.env`,
+   fill in `ANTHROPIC_API_KEY` (the safety check); the writer runs on Ollama.
+
+```sh
 cd backend
 uv venv --python 3.12 .venv
 uv pip install --python .venv/Scripts/python.exe -r requirements.txt
-cp sample.env .env          # then fill in ANTHROPIC_API_KEY (safety check); the writer runs on Ollama
+cp sample.env .env
 cd ..
+```
 
-# 3. Frontend
+3. Frontend:
+
+```sh
 cd frontend && npm install && cd ..
 ```
 
@@ -164,17 +192,32 @@ steps 2 → 3. Everything there is regenerated; `data/raw/` and the two YAML fil
 The simulated audience and the director policies live in `sim/` ([README](sim/README.md)). Every experiment is a
 cached `run()` function; the decision notebooks re-run them all and check each claim:
 
+Run all decision notebooks, then the charts (exits 1 if a check fails); or one experiment, such as every director
+across a 300-show career:
+
 ```sh
-.venv/Scripts/python scripts/run_notebook.py      # all decision notebooks, then the charts; exits 1 if a check fails
-.venv/Scripts/python -m sim.evaluate_policies     # e.g. compare every director across a 300-show career
+.venv/Scripts/python scripts/run_notebook.py
+.venv/Scripts/python -m sim.evaluate_policies
 ```
 
 ### Run a show
 
+Use three terminals, from the repo root. Terminal 1, the writer (quit the Ollama tray app first):
+
 ```sh
-OLLAMA_NUM_PARALLEL=3 OLLAMA_CONTEXT_LENGTH=8192 ollama serve                    # terminal 1 (quit the tray app first)
-cd backend && .venv/Scripts/python -m uvicorn app.main:app --port 8000 --env-file .env   # terminal 2
-cd frontend && npm run dev                                                         # terminal 3, then open http://localhost:3000
+OLLAMA_NUM_PARALLEL=3 OLLAMA_CONTEXT_LENGTH=8192 ollama serve
+```
+
+Terminal 2, the backend:
+
+```sh
+cd backend && .venv/Scripts/python -m uvicorn app.main:app --port 8000 --env-file .env
+```
+
+Terminal 3, the operator screen; then open http://localhost:3000 (the face check is at http://localhost:3000/face-check):
+
+```sh
+cd frontend && npm run dev
 ```
 
 Before the first show set `JOKE_SOURCE=llm` and `ANTHROPIC_API_KEY` in `backend/.env` and pull a writer

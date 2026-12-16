@@ -12,6 +12,7 @@ Design documents. Read in this order:
 | [decisions-detail.md](agent/decisions-detail.md) | The full decision record: options, numbers, evidence. Append-only; agents work from this one. |
 | [build-and-run.md](build-and-run.md) | How do I run a show? Settings, the three servers, simulated vs live rooms, reaction keys, troubleshooting |
 | [dev-log.md](dev-log.md) | Problems hit during development: symptom, cause, how caught, fix |
+| [smile-as-reward.md](smile-as-reward.md) | The computer-vision project: can the operator's smile, read in the browser, stand in for the key press? Results and how to run it |
 
 Concept explanations for the pipeline live in [pipeline/wiki/](../pipeline/wiki/README.md).
 How to set up: [root README](../README.md); how to run a show: [build-and-run.md](build-and-run.md).

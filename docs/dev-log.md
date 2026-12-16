@@ -341,6 +341,12 @@ Later, during the 90k extension run:
 - **Determinism checks** (`md5sum` of outputs) made refactors safe.
 - **Don't print transcript text in tooling output**: masked shapes and counts were enough to debug most issues.
 
+## 2026-12-15 · Exp 56's first scorer reported "mouth width passes both bars" when its range crossed the talking bar
+- **Symptom:** the first Exp 56 record said `geo_width` met both bars, and the docs and PR body said so.
+- **Cause:** the bootstrap resampled the cue windows but kept the neutral line fixed, so the ranges were too narrow; a bar was called on the point estimate, not on the whole range; and per-round lines made one round look like it failed on its own.
+- **Caught by:** the code review of PR #36, before merge (8 findings).
+- **Fix:** `sim/face_geo.py` resamples the neutral blocks too and recomputes the line each time; a bar is met only when the whole range clears it, missed when it lies wholly on the wrong side, otherwise inconclusive. Re-recorded: `geo_width` is inconclusive on talking (2% and 6%, ranges up to 21% and 18%), but beats MediaPipe on the paired test (+0.33, +0.36). Tests cover a fixed-line case that now comes out inconclusive.
+
 ## 2026-12-11 · Known limitation: the screen can go black and the camera drop mid-show (likely GPU memory)
 - **Symptom:** in live show `d165aa486faa`, about 3 s after a bit rating, every camera frame copy failed ("The ImageBitmap could not be allocated."), the face reading stopped after #26's 3 s limit, and the screen went black; the show was then aborted. The same copy error ended the face reading in `54ab8d6071e7`.
 - **Cause:** likely, not proven: Chrome's graphics process ran out of GPU memory and crashed, taking the video feed with it. The writer model in Ollama holds about 6.1 of the card's 8.2 GB, and Chrome and Windows share the rest. Windows logged no driver reset at that time. In `54ab8d6071e7` the failure came as the writer started a bit; in `d165aa486faa` the writer was idle.
