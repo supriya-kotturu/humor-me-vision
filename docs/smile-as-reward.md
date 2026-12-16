@@ -25,6 +25,8 @@ The keys stay the reward.
 3. **Per bit.** The backend measures each bit's smile against the operator's neutral face and turns it into a
    0-3 level with a small model fitted to their own ratings.
 
+One-slide overview of the project and these results: [can-smile-be-used-as-reward.pptx](slides/can-smile-be-used-as-reward.pptx).
+
 More: [face-reward wiki page](wiki/face-reward.md). Why each choice was made: D-145, D-146, D-147 in the
 [decision log](decisions.md).
 
