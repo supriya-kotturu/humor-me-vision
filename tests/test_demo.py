@@ -1,8 +1,9 @@
-"""Demo mode: the access code, one show at a time, what the server overrides, the frozen director, and the seed export."""
+"""Demo mode: the signed token, one show at a time, what the server overrides, the frozen director, and the seed export."""
 import json
 import logging
 import pathlib
 import sys
+import time
 
 import pytest
 
@@ -15,11 +16,15 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import demo, safety  # noqa: E402
 from app.log import SessionLog, read_session  # noqa: E402
+from scripts import demo_token  # noqa: E402
 from scripts.export_seed import export  # noqa: E402
 from test_bit_label import Rater, go  # noqa: E402
 from test_show_loop import FAST, FakeTTS, main, press, pump, start  # noqa: E402
 
-CODE = "sésame-7"
+SECRET, NOW = "0123456789abcdef" * 4, 1_800_000_000
+with pytest.MonkeyPatch.context() as _env:
+    _env.setenv("DEMO_SECRET", SECRET)
+    TOKEN = demo.make_token("prof-1", 0)
 STOPPED = "The show stopped early. Please try again."
 
 
@@ -30,7 +35,7 @@ def server(monkeypatch, tmp_path):
     (tmp_path / "blocklist.txt").write_text("zzzplaceholder\n", encoding="utf-8")  # visitors get a live room
     monkeypatch.setattr(safety, "BLOCKLIST_LOCAL", tmp_path / "blocklist.txt")
     monkeypatch.setenv("DEMO_MODE", "1")
-    monkeypatch.setenv("DEMO_CODE", CODE)
+    monkeypatch.setenv("DEMO_SECRET", SECRET)
     monkeypatch.setattr(demo, "_on_stage", False)
     monkeypatch.setattr(main, "get_tts", FakeTTS)
     monkeypatch.setattr(main, "seed_dir", seed)
@@ -43,7 +48,7 @@ def connect():
     return TestClient(main.app).websocket_connect("/ws")
 
 
-def begin(code=CODE, room="sim", **extra):
+def begin(code=TOKEN, room="sim", **extra):
     return {**start(room), **({} if code is None else {"code": code}), **extra}
 
 
@@ -63,10 +68,11 @@ def played(ws):
     assert watch(ws)[-1]["status"] == "finished"
 
 
-def test_a_wrong_or_missing_code_is_refused_and_the_socket_stays_open(server):
+def test_a_wrong_or_missing_token_is_refused_and_the_socket_stays_open(server):
     with connect() as ws:
-        for code in (None, "nope", "sésame-8", "\ud800", "x" * 500, 7):
-            assert "code" in refused(ws, {**begin(None), "code": code})
+        for code in (None, "nope", "\ud800", 7):
+            assert "not right" in refused(ws, {**begin(None), "code": code})
+        assert "expired" in refused(ws, begin(demo.make_token("prof-1", 1)))
         ws.send_json(begin())
         played(ws)
 
@@ -123,7 +129,7 @@ def test_a_visitors_show_is_3_live_bits_from_the_seed_and_records_nothing_asked_
     before = {p.name: p.read_bytes() for p in seed.iterdir()}
     read, real = [], main.load_sessions
     monkeypatch.setattr(main, "load_sessions", lambda d: read.append(d) or real(d))
-    caplog.set_level(logging.DEBUG, logger="app")
+    caplog.set_level(logging.DEBUG)
     with connect() as ws:
         ws.send_json(begin(operator="Alice", consent=True, face=True, face_delegate="GPU"))
         ws.send_json({"type": "face_status", "state": "failed", "reason": "denied"})
@@ -138,7 +144,57 @@ def test_a_visitors_show_is_3_live_bits_from_the_seed_and_records_nothing_asked_
     assert not {"face", "face_status"} & {r["event"] for r in rows}
     assert sum(r["event"] == "bit_end" for r in rows) == 3
     assert read == [seed] and {p.name: p.read_bytes() for p in seed.iterdir()} == before
-    assert CODE not in caplog.text and CODE not in path.read_text(encoding="utf-8")
+    for private in (TOKEN.rsplit(".", 1)[1], SECRET):  # the signature is in every form of the token
+        assert private not in caplog.text and private not in path.read_text(encoding="utf-8")
+    assert [r.getMessage() for r in caplog.records if "prof-1" in r.getMessage()] == ["demo show started for token prof-1"]
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    monkeypatch.setenv("DEMO_SECRET", SECRET)
+    monkeypatch.setattr(demo, "_on_stage", False)
+    monkeypatch.setattr(demo, "now", lambda: NOW)
+
+
+def said(token):
+    reply = demo.claim(token)
+    demo.release()
+    return reply
+
+
+def test_only_a_signed_unexpired_token_is_accepted(clock, monkeypatch):
+    live, gone = demo.make_token("guest", NOW + 86400), demo.make_token("guest", NOW - 1)
+    assert said(live) is None and said(demo.make_token("prof-1", 0)) is None
+    assert "expired" in said(gone)
+
+    label, expires, signature = gone.split(".")
+    forged = [f"{label}.{NOW + 10}.{signature}", f"{label}.0.{signature}", f"prof-1.{live.split('.', 1)[1]}",
+              f"{label}.{int(expires) - 1}.{signature}",  # tampered and expired: not ours, so not told it expired
+              f"{live}.x", f"{label}.{signature}", f"{label}.soon.{signature}", f"Guest.0.{signature}",
+              f"{label}.0.{'é' * 64}", "\ud800.0.x", "", None]
+    assert {said(token) for token in forged} == {"That demo token is not right."}
+
+    monkeypatch.setenv("DEMO_SECRET", SECRET[::-1])
+    assert "not right" in said(live)
+
+
+def test_the_script_makes_a_token_the_server_accepts(clock, monkeypatch, capsys):
+    monkeypatch.setattr(demo_token, "time", lambda: NOW)
+    demo_token.main(["prof-1", "--url", "https://demo.example/"])
+    token, expires, link = capsys.readouterr().out.splitlines()
+    assert token.split(".")[:2] == ["prof-1", str(NOW + 7 * 86400)] and said(token) is None
+    assert link == f"https://demo.example/#code={token}"
+    assert time.strftime("%Y-%m-%d %H:%M", time.localtime(NOW + 7 * 86400)) in expires
+    demo_token.main(["prof-1", "--never"])
+    token, expires = capsys.readouterr().out.splitlines()
+    assert token == TOKEN and expires == "expires: never"
+
+    for bad in (["prof-1", "--never", "--days", "7"], ["prof-1", "--days", "0"], ["Prof Smith"]):
+        with pytest.raises(SystemExit):
+            demo_token.main(bad)
+    monkeypatch.delenv("DEMO_SECRET")
+    with pytest.raises(SystemExit, match="DEMO_SECRET"):
+        demo_token.main(["prof-1"])
 
 
 def test_the_override_drops_the_news_and_the_writer_choice():
@@ -155,13 +211,13 @@ def test_demo_mode_hides_what_would_cost_money_or_record(server, monkeypatch):
     assert client.post("/face-check", json={}).status_code == 404
 
 
-def test_boot_needs_a_code_and_loads_the_voice(server, monkeypatch):
+def test_boot_needs_a_long_secret_and_loads_the_voice(server, monkeypatch):
     loaded = []
     monkeypatch.setattr(main, "get_tts", lambda: loaded.append(1) or FakeTTS())
     with TestClient(main.app):
         assert loaded == [1]
-    monkeypatch.delenv("DEMO_CODE")
-    with pytest.raises(RuntimeError, match="DEMO_CODE"), TestClient(main.app):
+    monkeypatch.setenv("DEMO_SECRET", SECRET[:31])
+    with pytest.raises(RuntimeError, match="DEMO_SECRET"), TestClient(main.app):
         pass
 
 

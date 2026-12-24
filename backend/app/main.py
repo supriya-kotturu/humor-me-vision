@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
-    demo.require_code()
+    demo.require_secret()
     if demo.enabled():  # load the voice now, or the first visitor waits for it
         await asyncio.to_thread(lambda: get_tts().synthesize("Ready."))
     yield
