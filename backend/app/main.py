@@ -1,10 +1,12 @@
 import asyncio
 import contextlib
 import logging
+import os
+import pathlib
 import secrets
 import types
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.bank import BankGenerator
@@ -12,7 +14,7 @@ from app.cache import build_pool
 from app.material import used_topics
 from app.director import load_director
 from app.face_check import router as face_check_router
-from app import llm, tonight, writers
+from app import demo, llm, tonight, writers
 from app.generate import FILTER_RETRIES, FILTER_TIMING, llm_stack, warm_up
 from app.live import AnnouncedSim, BankOnlySafety, ButtonSource, WebSocketPlayer, git_sha, load_sessions
 from app.log import SESSIONS, SessionLog, read_session
@@ -25,16 +27,28 @@ from app.show import UniformSelector, run_show
 from app.summary import end_summary
 
 log = logging.getLogger(__name__)
-app = FastAPI(title="humor-me")
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI):
+    demo.require_code()
+    if demo.enabled():  # load the voice now, or the first visitor waits for it
+        await asyncio.to_thread(lambda: get_tts().synthesize("Ready."))
+    yield
+
+
+app = FastAPI(title="humor-me", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=[o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:3000").split(",")],
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(face_check_router)
+app.include_router(face_check_router, dependencies=[Depends(demo.hide)])
 tts_engine = None  # loading Kokoro takes seconds, so the first show pays for it, not server start
-sessions_dir = SESSIONS
+sessions_dir = pathlib.Path(os.environ.get("SESSIONS_DIR") or SESSIONS)  # where this show's log goes
+# Where the director and the cache learn from. A separate folder freezes them; unset, it is sessions_dir.
+seed_dir = pathlib.Path(os.environ["DIRECTOR_SEED_DIR"]) if os.environ.get("DIRECTOR_SEED_DIR") else None
 reaction_config = REACTION
 HEALTH_MIN = 0.99
 AUDIO_WAIT_S = 15.0  # the operator may be answering the browser's microphone prompt
@@ -95,13 +109,15 @@ def tonight_check_facts(facts: list[str]) -> list[dict]:
 @app.get("/writers")
 async def get_writers() -> dict:
     """The joke writers the operator can pick for the next show, and which are installed in Ollama (D-127)."""
+    if demo.enabled():  # no picker, and listing would wake the hosted writer
+        return {"enabled": False, "default": None, "writers": []}
     return await asyncio.to_thread(writers.listing)
 
 
 @app.get("/tonight")
 async def get_tonight(refresh: bool = False) -> dict:
     """Tonight's market line and gists for the pre-show panel (D-119). `enabled` false means the panel stays hidden."""
-    if not tonight.enabled():
+    if demo.enabled() or not tonight.enabled():
         return {"enabled": False}
     try:
         if refresh:
@@ -119,7 +135,7 @@ async def get_tonight(refresh: bool = False) -> dict:
 @app.post("/tonight/check")
 async def check_tonight(body: dict) -> dict:
     facts = body.get("facts")
-    if not tonight.enabled() or not isinstance(facts, list):
+    if demo.enabled() or not tonight.enabled() or not isinstance(facts, list):
         return {"verdicts": []}
     return {"verdicts": await asyncio.to_thread(tonight_check_facts, [f for f in facts if isinstance(f, str)])}
 
@@ -280,7 +296,7 @@ def _log_view(live: types.SimpleNamespace, msg: dict) -> None:
 async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.SimpleNamespace) -> None:
     seed = secrets.randbits(32)  # the director's seed, logged as policy.seed; selector and sim draw their own
     try:
-        sessions, sha, tts = await asyncio.gather(asyncio.to_thread(load_sessions, sessions_dir),
+        sessions, sha, tts = await asyncio.gather(asyncio.to_thread(load_sessions, seed_dir or sessions_dir),
                                                   asyncio.to_thread(git_sha), asyncio.to_thread(get_tts))
         director = load_director(sessions, seed=seed)
         # Before the microphone and the log: a writer that cannot load stops the show here, not after show_start
@@ -332,7 +348,8 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
                            audio=audio, git_sha=sha, config=reaction_config, fallback=fallback,
                            bridge_lines=bridge_lines, cached=pool.bits, cache_info=pool,
                            predict=predict_enabled(), pick_rule=pick_rule, audience=msg["audience"],
-                           rate_lines=msg["rate_lines"], smile_readout=_view_setup(live, msg), show_learnt=msg["show_learnt"], face=_face_setup(live, msg["face"]))
+                           rate_lines=msg["rate_lines"], smile_readout=_view_setup(live, msg), show_learnt=msg["show_learnt"], face=_face_setup(live, msg["face"]),
+                           **({"n_bits": demo.BITS} if demo.enabled() else {}))
         finally:
             live.running = False
         status = "finished"
@@ -395,6 +412,8 @@ async def session(ws: WebSocket) -> None:
                     await _release(ws, live, msg["reason"])
             elif msg["type"] in ("pause", "resume"):
                 await _pause(ws, live, msg["type"])
+            elif msg["type"] in ("face", "face_status") and demo.enabled():
+                continue  # the camera is never asked for, so nothing from it is logged
             elif msg["type"] == "face":
                 _log_face(live, msg)
             elif msg["type"] == "face_status":
@@ -414,11 +433,19 @@ async def session(ws: WebSocket) -> None:
                 else:
                     live.source.press(msg["bit"], msg["joke"], msg["key"])
             else:
+                code = msg.pop("code", None)
+                if demo.enabled():
+                    if refusal := demo.claim(code):
+                        await ws.send_json({"type": "error", "about": "start", "message": refusal})
+                        continue
+                    msg = demo.override(msg)
                 live.late = False
                 live.log = None  # the previous show can no longer be rated
                 live.clock, live.pauses = None, Pauses()
                 live.face_budget = FaceBudget()  # per show, so a later show's flood still warns
                 show = asyncio.create_task(_show(ws, msg, played, live))
+                if demo.enabled():  # a callback, not a finally in _show: a task cancelled before it starts has no body
+                    show.add_done_callback(lambda _: demo.release())
     except WebSocketDisconnect:
         pass
     finally:

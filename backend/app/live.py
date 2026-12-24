@@ -3,6 +3,7 @@ filter, and the session loader. No FastAPI imports, so they are testable without
 import asyncio
 import json
 import logging
+import os
 import pathlib
 import subprocess
 from dataclasses import dataclass
@@ -152,9 +153,10 @@ def load_sessions(directory: pathlib.Path) -> list[list[dict]]:
 
 
 def git_sha() -> str:
+    unknown = os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "unknown"  # the container image has no .git
     try:
         out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, timeout=5,
                              check=True)
-        return out.stdout.strip() or "unknown"
+        return out.stdout.strip() or unknown
     except Exception:
-        return "unknown"
+        return unknown

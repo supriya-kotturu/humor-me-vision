@@ -1,0 +1,166 @@
+"""Demo mode: the access code, one show at a time, what the server overrides, the frozen director, and the seed export."""
+import json
+import logging
+import pathlib
+import sys
+
+import pytest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "backend"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import demo  # noqa: E402
+from app.log import SessionLog, read_session  # noqa: E402
+from scripts.export_seed import export  # noqa: E402
+from test_bit_label import Rater, go  # noqa: E402
+from test_show_loop import FAST, FakeTTS, main, pump, start  # noqa: E402
+
+CODE = "sésame-7"
+
+
+@pytest.fixture
+def server(monkeypatch, tmp_path):
+    seed, logs = tmp_path / "seed", tmp_path / "logs"
+    go(seed, Rater([3], [3]))  # one earlier live show for the director to learn from
+    monkeypatch.setenv("DEMO_MODE", "1")
+    monkeypatch.setenv("DEMO_CODE", CODE)
+    monkeypatch.setattr(demo, "_on_stage", False)
+    monkeypatch.setattr(main, "get_tts", FakeTTS)
+    monkeypatch.setattr(main, "seed_dir", seed)
+    monkeypatch.setattr(main, "sessions_dir", logs)
+    monkeypatch.setattr(main, "reaction_config", FAST)
+    return seed, logs
+
+
+def connect():
+    return TestClient(main.app).websocket_connect("/ws")
+
+
+def begin(code=CODE, room="sim", **extra):
+    return {**start(room), **({} if code is None else {"code": code}), **extra}
+
+
+def refused(ws, msg):
+    ws.send_json(msg)
+    reply = ws.receive_json()
+    assert (reply["type"], reply["about"]) == ("error", "start")
+    return reply["message"]
+
+
+def played(ws):
+    assert pump(ws)[-1]["status"] == "finished"
+
+
+def test_a_wrong_or_missing_code_is_refused_and_the_socket_stays_open(server):
+    with connect() as ws:
+        for code in (None, "nope", "sésame-8", "\ud800", "x" * 500, 7):
+            assert "code" in refused(ws, {**begin(None), "code": code})
+        ws.send_json(begin())
+        played(ws)
+
+
+def test_a_second_show_is_refused_while_one_runs_and_a_dropped_socket_frees_the_slot(server):
+    with connect() as first:
+        first.send_json(begin())
+        pump(first, stop=lambda m: m["type"] == "writer")  # running: it now waits for a "played" that never comes
+        with connect() as second:
+            assert "on stage" in refused(second, begin())
+    with connect() as third:
+        third.send_json(begin())
+        played(third)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_slot_is_free_after_a_show_that_finished_or_failed(server, monkeypatch, fails):
+    def broken(*args):
+        raise ValueError("no writer")
+
+    with monkeypatch.context() as m, connect() as ws:
+        if fails:
+            m.setattr(main, "make_stack", broken)
+        ws.send_json(begin())
+        assert pump(ws)[-1]["status"] == ("aborted" if fails else "finished")
+    with connect() as ws:
+        ws.send_json(begin())
+        played(ws)
+
+
+def test_a_visitors_show_is_3_bits_and_records_nothing_the_client_asked_for(server, caplog):
+    seed, logs = server
+    before = {p.name: p.read_bytes() for p in seed.iterdir()}
+    caplog.set_level(logging.DEBUG, logger="app")
+    with connect() as ws:
+        ws.send_json(begin(operator="Alice", consent=True, face=True, face_delegate="GPU"))
+        ws.send_json({"type": "face_status", "state": "failed", "reason": "denied"})
+        ws.send_json({"type": "face", "t": 1.0, "smile": 0.5, "squint": 0, "jaw": 0, "present": True})
+        seen = pump(ws)
+    (path,) = logs.iterdir()  # the log and no recording
+    rows = read_session(path)
+    assert not any(m["type"] == "record" for m in seen)
+    assert rows[0]["audio"]["consent"] is False and rows[0]["operator"] == "visitor"
+    assert rows[0]["face"] == {"requested": False, "delegate": None}
+    assert not {"face", "face_status"} & {r["event"] for r in rows}
+    assert sum(r["event"] == "bit_end" for r in rows) == 3
+    assert {p.name: p.read_bytes() for p in seed.iterdir()} == before
+    assert CODE not in caplog.text and CODE not in path.read_text(encoding="utf-8")
+
+
+def test_the_override_drops_the_news_and_the_writer_choice():
+    out = demo.override({"tonight": {"facts": ["x"]}, "writer": "w", "prompt": "p", "distinct": True})
+    assert (out["tonight"], out["writer"], out["prompt"], out["distinct"]) == (None, None, None, None)
+
+
+def test_the_director_learns_from_the_seed_folder(server, monkeypatch):
+    seed, _ = server
+    read, real = [], main.load_sessions
+    monkeypatch.setattr(main, "load_sessions", lambda d: read.append(d) or real(d))
+    with connect() as ws:
+        ws.send_json(begin())
+        played(ws)
+    assert read == [seed]
+
+
+def test_demo_mode_hides_what_would_cost_money_or_record(server, monkeypatch):
+    monkeypatch.setenv("TONIGHT", "1")
+    client = TestClient(main.app)
+    assert client.get("/writers").json()["enabled"] is False
+    assert client.get("/tonight").json() == {"enabled": False}
+    assert client.post("/tonight/check", json={"facts": ["it is raining"]}).json() == {"verdicts": []}
+    assert client.post("/face-check", json={}).status_code == 404
+
+
+def test_boot_needs_a_code_and_loads_the_voice(server, monkeypatch):
+    loaded = []
+    monkeypatch.setattr(main, "get_tts", lambda: loaded.append(1) or FakeTTS())
+    with TestClient(main.app):
+        assert loaded == [1]
+    monkeypatch.delenv("DEMO_CODE")
+    with pytest.raises(RuntimeError, match="DEMO_CODE"), TestClient(main.app):
+        pass
+
+
+def test_the_seed_export_drops_what_is_personal_and_teaches_the_same(tmp_path):
+    source, out = tmp_path / "source", tmp_path / "out"
+    fact = "Zoë's thesis is due"
+    rows = go(source, Rater([3], [3, 1]), operator="Alice", face={"requested": True, "delegate": "CPU"})
+    log = SessionLog(source)
+    log.path = next(source.iterdir())
+    log.session_id = rows[0]["session"]
+    log.write("face", t=1.0, smile=0.5, squint=0.0, jaw=0.0, present=True)
+    log.write("tonight", facts=[fact], market=None, gists=[], report={})
+    log.write("candidates", bit=0, joke=0, prompt_id="p", prompt=json.dumps({"facts": [fact]}),
+              generator_id="g", items=[])
+    original = log.path.read_bytes()
+
+    assert export(source, out) == 1
+    text = (out / log.path.name).read_text(encoding="utf-8")
+    assert "Alice" not in text and "thesis" not in text
+    copy = read_session(out / log.path.name)
+    assert "face" not in copy[0] and "face" not in {r["event"] for r in copy}
+    assert log.path.read_bytes() == original
+    with pytest.raises(SystemExit):
+        export(source, source / "seed")
