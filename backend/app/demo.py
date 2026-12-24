@@ -24,7 +24,7 @@ def enabled() -> bool:
 
 def _secret() -> str:
     """DEMO_SECRET, or "" when it is missing or too short to use."""
-    secret = os.environ.get("DEMO_SECRET", "")
+    secret = os.environ.get("DEMO_SECRET", "").strip()  # a pasted newline would refuse every token
     return secret if len(secret) >= MIN_SECRET_CHARS else ""
 
 

@@ -174,6 +174,8 @@ def test_only_a_signed_unexpired_token_is_accepted(clock, monkeypatch):
               f"{label}.0.{'é' * 64}", "\ud800.0.x", "", None]
     assert {said(token) for token in forged} == {"That demo token is not right."}
 
+    monkeypatch.setenv("DEMO_SECRET", f" {SECRET}\n")
+    assert said(live) is None
     monkeypatch.setenv("DEMO_SECRET", SECRET[::-1])
     assert "not right" in said(live)
 
