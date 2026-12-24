@@ -169,8 +169,8 @@ export default function Home() {
   );
   const startLabel = state === "done" ? "Start another show" : "Start the show";
 
-  // The only way back to an idle form with a notice is a refused start, so a linked token was wrong or has expired.
-  const askForToken = !tokenFromLink || (state === "idle" && notice !== "");
+  // A linked token can be wrong or expired; the server's refusal then says "token". A busy stage does not.
+  const askForToken = !tokenFromLink || notice.includes("token");
 
   const ratingUp = rating === "ask" || rating === "saving";
   const showing = busy || ratingUp;
@@ -479,7 +479,7 @@ export default function Home() {
                 <button type="submit" className={styles.secondary}>
                   Request a token
                 </button>
-                <p className={styles.help}>Your name and email go only to the author, to send you a token.</p>
+                <p className={styles.help}>A form service emails these to the author, who uses them only to send you a token.</p>
               </section>
             </form>
           )}
