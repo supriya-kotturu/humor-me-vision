@@ -1,0 +1,10 @@
+# Allow-list: data/, references/ and anything new stay out unless named here.
+*
+!backend
+!sim
+!scripts
+**/.env
+**/.env.*
+**/*.local.txt
+**/.venv
+**/__pycache__
