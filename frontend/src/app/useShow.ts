@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RATING_WAIT_MS, ratingAfterWait, ratingOnSaved, type ReactionKey, type RatingState, type Room } from "./reactionKeys";
+import { WS_URL } from "./config";
 import { startRecorder } from "./recorder";
 import { median, readoutText, summarizeBit } from "./smileReadout";
 import { parseEnd, ratedBits, type EndBit, type EndSummary, type FaceSample, type Span } from "./endCharts";
@@ -9,7 +10,6 @@ import { startFaceCapture, type FaceDelegate, type FaceHandle, type FaceStats } 
 import type { FaceRow } from "./faceWindow";
 import { faceLost, presenceState, PRESENCE_WINDOW_S, type Presence } from "./monitorBars";
 
-const WS_URL = "ws://localhost:8000/ws";
 const FLASH_MS = 700;
 
 export type ShowState = "idle" | "connecting" | "speaking" | "done" | "error";
@@ -44,6 +44,7 @@ export type ShowSetup = {
   operator: string;
   room: Room;
   consent: boolean;
+  code?: string; // the demo's access code; the server ignores it outside demo mode
   // Read the operator's face in the browser for the reward (D-145); numbers only, never an image.
   face?: boolean;
   faceDelegate?: FaceDelegate;
@@ -295,6 +296,7 @@ export function useShow() {
             room: setup.room,
             operator: setup.operator.trim(),
             consent: setup.consent,
+            ...(setup.code ? { code: setup.code.trim() } : {}),
             rate_lines: setup.rateLines ?? true,
             face: !!setup.face,
             smile_readout: !!setup.face && !!setup.debug,
@@ -410,6 +412,12 @@ export function useShow() {
             if (msg.reason) setNotice(String(msg.reason));
           } else if (msg.type === "error") {
             setNotice(String(msg.message));
+            if (msg.about === "start") {
+              finished = true; // refused, so no show ran: back to the form, not the "lost connection" path
+              setState("idle");
+              socket.close();
+              return;
+            }
             if (ratingTimer.current) clearTimeout(ratingTimer.current);
             setRating((r) => (r === "saving" || r === "unconfirmed" ? "ask" : r)); // a refused rating can be tried again
             // Only the server's refusal of our own pause or resume (`about: "pause"`) undoes it; any other error

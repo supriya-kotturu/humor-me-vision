@@ -5,9 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { startFaceCapture, type FaceDelegate, type FaceHandle } from "../faceCapture";
 import type { FaceRow } from "../faceWindow";
 import { buildPayload, CUES, GET_READY_S, HOLD_S, HOLD_TIP, plan, PRACTICE, READY_TIP, ROUNDS, type CueSpan, type Planned } from "../faceCheck";
+import { API } from "../config";
 import styles from "./page.module.css";
 
-const API = "http://localhost:8000";
 const TICK_MS = 100;
 
 type Phase = { index: number; step: "ready" | "hold"; left: number }; // index -1 is the practice cue

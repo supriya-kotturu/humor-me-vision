@@ -14,6 +14,7 @@ import ShowSummary from "./ShowSummary";
 import RoomStrip from "./RoomStrip";
 import WriterPicker from "./WriterPicker";
 import { DEFAULT_PRESET, FACE_LIMITS, PRESETS, type Preset } from "./setupPresets";
+import { DEMO } from "./config";
 import styles from "./page.module.css";
 
 // [value the backend expects, what a first-time operator reads]
@@ -32,11 +33,18 @@ const ROOMS: { value: Room; title: string; body: string }[] = [
 
 const STATUS: Record<ShowState, string> = {
   idle: "",
-  connecting: "Getting the robot ready. The first show can take a minute.",
+  connecting: DEMO
+    ? "Waking the robot up. The first show can take a couple of minutes."
+    : "Getting the robot ready. The first show can take a minute.",
   speaking: "",
   done: "That's the show!",
-  error: "Can't reach the show server. Start the backend (see the README), then try again.",
+  error: DEMO
+    ? "Can't reach the robot right now. Please try again in a few minutes."
+    : "Can't reach the show server. Start the backend (see the README), then try again.",
 };
+
+// A visitor is a one-person live room on their own device: no camera, no recording, one rating per bit.
+const DEMO_SETUP: Partial<ShowSetup> = { operator: "visitor", room: "live", face: false, rateLines: false };
 
 export default function Home() {
   const {
@@ -54,6 +62,7 @@ export default function Home() {
     faceDelegate: "CPU",
     ...PRESETS[DEFAULT_PRESET],
     debug: false,
+    ...(DEMO ? DEMO_SETUP : {}),
   });
   // Survives launch()'s reset of face, so one click on it re-arms the show's settings.
   const [preset, setPreset] = useState<Preset>(DEFAULT_PRESET);
@@ -62,6 +71,12 @@ export default function Home() {
   const busy = state === "connecting" || state === "speaking";
   // Display only; whether a press sends is decided in `react`. A simulated room opens windows too.
   const canReact = room === "live" && reactionWindow !== null;
+
+  // A shared link carries the code in the fragment, which browsers never send to a server.
+  useEffect(() => {
+    const code = DEMO && new URLSearchParams(window.location.hash.slice(1)).get("code");
+    if (code) setSetup((s) => ({ ...s, code }));
+  }, []);
 
   // Debug view (the Lines switch) also shows the face monitor; the hook draws and keeps landmarks only while it is on.
   useEffect(() => {
@@ -113,6 +128,8 @@ export default function Home() {
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!setup.operator.trim()) return;
+    // The live-room check is skipped for a visitor: the intro covers the keys, and their presses don't teach the robot.
+    if (DEMO) return launch();
     // A Face reward show with the camera off would look counted but have no face rows, so it is asked about first.
     if (setup.room === "live" || faceStale) setConfirming(true);
     else launch();
@@ -149,7 +166,11 @@ export default function Home() {
       {!showing && (
         <header className={styles.header}>
           <h1>humor-me</h1>
-          <p>A robot comedian that listens to the room. Pick a few settings, press Start, and it performs.</p>
+          <p>
+            {DEMO
+              ? "A robot comedian performs a short show of three bits, so turn your sound on. After each bit, tap a button (or press its key) for how much you laughed. Your ratings are logged; nothing is recorded."
+              : "A robot comedian that listens to the room. Pick a few settings, press Start, and it performs."}
+          </p>
         </header>
       )}
       {/* Debug drops the wave: the lines are what the operator is reading, and both at once is too much. */}
@@ -384,6 +405,28 @@ export default function Home() {
             )}
           </div>
         </section>
+      ) : DEMO ? (
+        <form className={styles.form} onSubmit={onSubmit}>
+          <section className={styles.step}>
+            <label className={styles.field}>
+              <span>Access code</span>
+              <input
+                value={setup.code ?? ""}
+                onChange={(e) => set({ code: e.target.value })}
+                autoCapitalize="none"
+                autoComplete="off"
+                spellCheck={false}
+                required
+              />
+            </label>
+            {choice("venue", "Where", VENUES)}
+            {choice("energy", "Mood", ENERGIES)}
+            {choice("age", "Ages", AGES)}
+          </section>
+          <button type="submit" className={styles.go} disabled={!setup.code?.trim()}>
+            {state === "done" ? "Start another show" : "Start the show"}
+          </button>
+        </form>
       ) : (
         <form className={styles.form} onSubmit={onSubmit}>
           <section className={styles.step}>

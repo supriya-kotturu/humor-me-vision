@@ -36,6 +36,13 @@ npm run build      # production build check
 The backend must be running on `http://localhost:8000` for the websocket (CORS allows
 `http://localhost:3000`).
 
+Two build-time variables (set them before `npm run build`):
+
+| Variable | Effect |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | Backend address, default `http://localhost:8000`; the websocket address is derived (`https` gives `wss`). |
+| `NEXT_PUBLIC_DEMO=1` | Public demo screen: access code, venue, mood, ages and Start only; whole-bit ratings; no camera or recording. A link ending `#code=...` fills the code in. |
+
 ## Stack
 
 Next.js 15.5 (App Router, TypeScript, `src/` dir, ESLint, no Tailwind). Pinned to a patched

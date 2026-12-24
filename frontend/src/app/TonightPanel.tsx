@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { API } from "./config";
 import styles from "./page.module.css";
 
-const API = "http://localhost:8000";
 const MAX_FACTS = 1; // mirrors MAX_TONIGHT_FACTS in backend/app/tonight.py
 // mirrors MAX_GISTS: the server refuses a start message with more, and the fetch can offer up to 40
 const MAX_GISTS = 10;
