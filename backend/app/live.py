@@ -153,10 +153,11 @@ def load_sessions(directory: pathlib.Path) -> list[list[dict]]:
 
 
 def git_sha() -> str:
-    unknown = os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "unknown"  # the container image has no .git
+    if sha := os.environ.get("RAILWAY_GIT_COMMIT_SHA"):  # the container image has no .git
+        return sha
     try:
         out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, timeout=5,
                              check=True)
-        return out.stdout.strip() or unknown
+        return out.stdout.strip() or "unknown"
     except Exception:
-        return unknown
+        return "unknown"

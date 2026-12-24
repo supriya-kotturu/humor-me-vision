@@ -341,15 +341,16 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
             source = AnnouncedSim(ws.send_json, msg["context"], secrets.randbits(32))
         live.running = True  # cleared with no await in between when run_show returns or raises, so a pause after show_end is refused
         try:
-            await run_show(director, msg["room"], msg["context"], generator=generator, safety=safety,
-                           selector=UniformSelector(secrets.randbits(32)), tts=tts,
-                           player=WebSocketPlayer(ws.send_json, ws.send_bytes, played), source=source,
-                           clock=clock, log=show_log, pauses=live.pauses, explore_seed=seed, operator=msg["operator"],
-                           audio=audio, git_sha=sha, config=reaction_config, fallback=fallback,
-                           bridge_lines=bridge_lines, cached=pool.bits, cache_info=pool,
-                           predict=predict_enabled(), pick_rule=pick_rule, audience=msg["audience"],
-                           rate_lines=msg["rate_lines"], smile_readout=_view_setup(live, msg), show_learnt=msg["show_learnt"], face=_face_setup(live, msg["face"]),
-                           **({"n_bits": demo.BITS} if demo.enabled() else {}))
+            async with asyncio.timeout(demo.MAX_SHOW_S if demo.enabled() else None):
+                await run_show(director, msg["room"], msg["context"], generator=generator, safety=safety,
+                               selector=UniformSelector(secrets.randbits(32)), tts=tts,
+                               player=WebSocketPlayer(ws.send_json, ws.send_bytes, played), source=source,
+                               clock=clock, log=show_log, pauses=live.pauses, explore_seed=seed, operator=msg["operator"],
+                               audio=audio, git_sha=sha, config=reaction_config, fallback=fallback,
+                               bridge_lines=bridge_lines, cached=pool.bits, cache_info=pool,
+                               predict=predict_enabled(), pick_rule=pick_rule, audience=msg["audience"],
+                               rate_lines=msg["rate_lines"], smile_readout=_view_setup(live, msg), show_learnt=msg["show_learnt"], face=_face_setup(live, msg["face"]),
+                               **({"n_bits": demo.BITS} if demo.enabled() else {}))
         finally:
             live.running = False
         status = "finished"
@@ -357,7 +358,9 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
         log.exception("show failed")
         status = "aborted"
         with contextlib.suppress(Exception):
-            await ws.send_json({"type": "error", "message": f"show failed: {e}"})
+            # a visitor is not shown the exception, which may name internal URLs or paths
+            await ws.send_json({"type": "error", "message": "The show stopped early. Please try again." if demo.enabled()
+                                else f"show failed: {e}"})
     finally:
         live.source = None
         await _release(ws, live)

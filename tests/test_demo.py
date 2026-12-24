@@ -13,19 +13,22 @@ pytest.importorskip("httpx")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import demo  # noqa: E402
+from app import demo, safety  # noqa: E402
 from app.log import SessionLog, read_session  # noqa: E402
 from scripts.export_seed import export  # noqa: E402
 from test_bit_label import Rater, go  # noqa: E402
-from test_show_loop import FAST, FakeTTS, main, pump, start  # noqa: E402
+from test_show_loop import FAST, FakeTTS, main, press, pump, start  # noqa: E402
 
 CODE = "sésame-7"
+STOPPED = "The show stopped early. Please try again."
 
 
 @pytest.fixture
 def server(monkeypatch, tmp_path):
     seed, logs = tmp_path / "seed", tmp_path / "logs"
     go(seed, Rater([3], [3]))  # one earlier live show for the director to learn from
+    (tmp_path / "blocklist.txt").write_text("zzzplaceholder\n", encoding="utf-8")  # visitors get a live room
+    monkeypatch.setattr(safety, "BLOCKLIST_LOCAL", tmp_path / "blocklist.txt")
     monkeypatch.setenv("DEMO_MODE", "1")
     monkeypatch.setenv("DEMO_CODE", CODE)
     monkeypatch.setattr(demo, "_on_stage", False)
@@ -51,8 +54,13 @@ def refused(ws, msg):
     return reply["message"]
 
 
+def watch(ws):
+    """Pump to the end of a live show, answering every joke so no window has to time out."""
+    return pump(ws, on_open=lambda m: press(ws, m, "K"))
+
+
 def played(ws):
-    assert pump(ws)[-1]["status"] == "finished"
+    assert watch(ws)[-1]["status"] == "finished"
 
 
 def test_a_wrong_or_missing_code_is_refused_and_the_socket_stays_open(server):
@@ -83,45 +91,59 @@ def test_the_slot_is_free_after_a_show_that_finished_or_failed(server, monkeypat
         if fails:
             m.setattr(main, "make_stack", broken)
         ws.send_json(begin())
-        assert pump(ws)[-1]["status"] == ("aborted" if fails else "finished")
+        seen = watch(ws)
+    assert seen[-1]["status"] == ("aborted" if fails else "finished")
+    assert [x["message"] for x in seen if x["type"] == "error"] == ([STOPPED] if fails else [])
     with connect() as ws:
         ws.send_json(begin())
         played(ws)
 
 
-def test_a_visitors_show_is_3_bits_and_records_nothing_the_client_asked_for(server, caplog):
+def test_a_show_that_outlives_the_limit_is_stopped_and_frees_the_slot(server, monkeypatch):
+    _, logs = server
+    with monkeypatch.context() as m, connect() as ws:
+        m.setattr(demo, "MAX_SHOW_S", 0.2)
+        ws.send_json(begin())
+        seen = []
+        while not seen or seen[-1]["type"] != "show_end":  # never sends "played", as a paused or frozen tab would not
+            frame = ws.receive()
+            if frame.get("text"):
+                seen.append(json.loads(frame["text"]))
+    assert (seen[-1]["status"], seen[-1]["ratable"]) == ("aborted", True)
+    assert [x["message"] for x in seen if x["type"] == "error"] == [STOPPED]
+    (path,) = logs.iterdir()
+    assert (read_session(path)[-1]["event"], read_session(path)[-1]["status"]) == ("show_end", "aborted")
+    with connect() as ws:
+        ws.send_json(begin())
+        played(ws)
+
+
+def test_a_visitors_show_is_3_live_bits_from_the_seed_and_records_nothing_asked_for(server, monkeypatch, caplog):
     seed, logs = server
     before = {p.name: p.read_bytes() for p in seed.iterdir()}
+    read, real = [], main.load_sessions
+    monkeypatch.setattr(main, "load_sessions", lambda d: read.append(d) or real(d))
     caplog.set_level(logging.DEBUG, logger="app")
     with connect() as ws:
         ws.send_json(begin(operator="Alice", consent=True, face=True, face_delegate="GPU"))
         ws.send_json({"type": "face_status", "state": "failed", "reason": "denied"})
-        ws.send_json({"type": "face", "t": 1.0, "smile": 0.5, "squint": 0, "jaw": 0, "present": True})
-        seen = pump(ws)
+        seen = pump(ws, stop=lambda m: m["type"] == "line")
+        ws.send_json({"type": "face", "t": 1.0, "smile": 0.5, "squint": 0, "jaw": 0, "present": True})  # mid-show
+        seen += watch(ws)
     (path,) = logs.iterdir()  # the log and no recording
     rows = read_session(path)
     assert not any(m["type"] == "record" for m in seen)
-    assert rows[0]["audio"]["consent"] is False and rows[0]["operator"] == "visitor"
+    assert rows[0]["room"] == "live" and rows[0]["operator"] == "visitor" and rows[0]["audio"]["consent"] is False
     assert rows[0]["face"] == {"requested": False, "delegate": None}
     assert not {"face", "face_status"} & {r["event"] for r in rows}
     assert sum(r["event"] == "bit_end" for r in rows) == 3
-    assert {p.name: p.read_bytes() for p in seed.iterdir()} == before
+    assert read == [seed] and {p.name: p.read_bytes() for p in seed.iterdir()} == before
     assert CODE not in caplog.text and CODE not in path.read_text(encoding="utf-8")
 
 
 def test_the_override_drops_the_news_and_the_writer_choice():
     out = demo.override({"tonight": {"facts": ["x"]}, "writer": "w", "prompt": "p", "distinct": True})
     assert (out["tonight"], out["writer"], out["prompt"], out["distinct"]) == (None, None, None, None)
-
-
-def test_the_director_learns_from_the_seed_folder(server, monkeypatch):
-    seed, _ = server
-    read, real = [], main.load_sessions
-    monkeypatch.setattr(main, "load_sessions", lambda d: read.append(d) or real(d))
-    with connect() as ws:
-        ws.send_json(begin())
-        played(ws)
-    assert read == [seed]
 
 
 def test_demo_mode_hides_what_would_cost_money_or_record(server, monkeypatch):
@@ -163,4 +185,4 @@ def test_the_seed_export_drops_what_is_personal_and_teaches_the_same(tmp_path):
     assert "face" not in copy[0] and "face" not in {r["event"] for r in copy}
     assert log.path.read_bytes() == original
     with pytest.raises(SystemExit):
-        export(source, source / "seed")
+        export(source, source)

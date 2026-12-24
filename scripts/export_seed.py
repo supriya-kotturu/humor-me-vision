@@ -41,10 +41,10 @@ def scrub(rows: list[dict]) -> list[dict]:
 
 
 def export(source: pathlib.Path, out: pathlib.Path) -> int:
-    """The number of shows written. Raises SystemExit when `out` is inside `source` or the director would differ."""
-    out.mkdir(parents=True, exist_ok=True)
-    if any(p.samefile(source) for p in (out.resolve(), *out.resolve().parents)):
+    """The number of shows written. Raises SystemExit when `out` is `source` or the director would differ."""
+    if out.resolve() == source.resolve():
         raise SystemExit("refusing to write into the source folder")
+    out.mkdir(parents=True, exist_ok=True)
     sessions = load_sessions(source)
     for rows in sessions:
         text = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in scrub(rows))

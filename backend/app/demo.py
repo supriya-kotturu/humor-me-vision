@@ -6,6 +6,7 @@ import secrets
 from fastapi import HTTPException
 
 BITS = 3
+MAX_SHOW_S = 900  # a paused or silent tab must not hold the one slot for ever (judgment call, not measured)
 _on_stage = False
 
 
@@ -45,6 +46,7 @@ def release() -> None:
 
 
 def override(start: dict) -> dict:
-    """What a visitor's browser asked for is not trusted: no recording, camera, news or writer choice."""
-    return {**start, "consent": False, "face": {"requested": False, "delegate": None}, "operator": "visitor",
+    """What a visitor's browser asked for is not trusted: no recording, camera, news or writer choice, and no sim room,
+    which would skip the slur list a live room cannot start without."""
+    return {**start, "room": "live", "consent": False, "face": {"requested": False, "delegate": None}, "operator": "visitor",
             "tonight": None, "writer": None, "prompt": None, "distinct": None}

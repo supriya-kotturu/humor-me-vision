@@ -8,9 +8,6 @@ from app.tonight import MAX_FACT_CHARS, MAX_GIST_CHARS, MAX_GISTS, MAX_TONIGHT_F
 from sim.env import AGES, ENERGIES, VENUES
 
 
-MAX_CODE_CHARS = 128
-
-
 class ProtocolError(ValueError):
     pass
 
@@ -203,8 +200,7 @@ def parse(frame: dict) -> dict:
         if delegate not in ("CPU", "GPU"):
             raise ProtocolError("face_delegate must be 'CPU' or 'GPU'")
         code = msg.get("code")  # demo mode's access code. A junk one is dropped, so it is refused as a wrong code
-        code = code if isinstance(code, str) and len(code) <= MAX_CODE_CHARS else None
-        return {"type": kind, **({} if code is None else {"code": code}), "context": {f: context[f] for f in ("venue", "energy", "age")}, "room": msg["room"],
+        return {"type": kind, **({"code": code} if isinstance(code, str) else {}), "context": {f: context[f] for f in ("venue", "energy", "age")}, "room": msg["room"],
                 "operator": operator, "audience": audience, "consent": consent, "rate_lines": rate_lines,
                 "smile_readout": smile_readout, "show_learnt": show_learnt,
                 "face": {"requested": face, "delegate": delegate if face else None}, **({} if writer is None else {"writer": writer}),

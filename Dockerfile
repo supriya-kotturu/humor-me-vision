@@ -13,6 +13,7 @@ RUN python -c "from kokoro import KPipeline; list(KPipeline(lang_code='a', devic
 
 COPY backend backend
 COPY sim sim
+# scripts/deploy_probe.py runs in the container to measure the voice.
 COPY scripts scripts
 ENV HF_HUB_OFFLINE=1
 WORKDIR /srv/backend
