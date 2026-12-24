@@ -153,7 +153,7 @@ def load_sessions(directory: pathlib.Path) -> list[list[dict]]:
 
 
 def git_sha() -> str:
-    if sha := os.environ.get("RAILWAY_GIT_COMMIT_SHA"):  # the container image has no .git
+    if sha := os.environ.get("GIT_SHA"):  # the container image has no .git
         return sha
     try:
         out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, timeout=5,
