@@ -34,7 +34,7 @@ const ROOMS: { value: Room; title: string; body: string }[] = [
 const STATUS: Record<ShowState, string> = {
   idle: "",
   connecting: DEMO
-    ? "Waking the robot up. The first show can take a couple of minutes."
+    ? "Waking the robot up. This can take up to two minutes."
     : "Getting the robot ready. The first show can take a minute.",
   speaking: "",
   done: "That's the show!",
@@ -128,7 +128,7 @@ export default function Home() {
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!setup.operator.trim()) return;
-    // The live-room check is skipped for a visitor: the intro covers the keys, and their presses don't teach the robot.
+    // The live-room check is for operators; a visitor's ratings don't teach the robot.
     if (DEMO) return launch();
     // A Face reward show with the camera off would look counted but have no face rows, so it is asked about first.
     if (setup.room === "live" || faceStale) setConfirming(true);
@@ -157,6 +157,15 @@ export default function Home() {
     </fieldset>
   );
 
+  const roomChoices = (
+    <>
+      {choice("venue", "Where", VENUES)}
+      {choice("energy", "Mood", ENERGIES)}
+      {choice("age", "Ages", AGES)}
+    </>
+  );
+  const startLabel = state === "done" ? "Start another show" : "Start the show";
+
   const ratingUp = rating === "ask" || rating === "saving";
   const showing = busy || ratingUp;
   const status = state === "done" && endStatus === "aborted" ? "The show ended early." : STATUS[state];
@@ -168,7 +177,7 @@ export default function Home() {
           <h1>humor-me</h1>
           <p>
             {DEMO
-              ? "A robot comedian performs a short show of three bits, so turn your sound on. After each bit, tap a button (or press its key) for how much you laughed. Your ratings are logged; nothing is recorded."
+              ? "A robot comedian performs three short bits. Turn your sound on, then rate each bit with a tap or a key. We save your ratings, but never use your camera or microphone."
               : "A robot comedian that listens to the room. Pick a few settings, press Start, and it performs."}
           </p>
         </header>
@@ -306,10 +315,14 @@ export default function Home() {
               : room === "sim"
                 ? "Practice show: the pretend audience reacts by itself. Just watch."
                 : canReact
-                  ? reactionWindow?.joke === null
-                    ? "Rate the whole bit. How was it, start to finish? Press one key."
-                    : "Now! How did the room react? Press one key."
-                  : "Listen. Wait for the joke to finish."}
+                  ? DEMO
+                    ? "How much did that bit make you laugh? Tap one."
+                    : reactionWindow?.joke === null
+                      ? "Rate the whole bit. How was it, start to finish? Press one key."
+                      : "Now! How did the room react? Press one key."
+                  : DEMO
+                    ? "Listen. You'll rate the bit when it ends."
+                    : "Listen. Wait for the joke to finish."}
           </p>
           {debug && faceOn && (
             // Always rendered while on, so its line's height is kept and the buttons below never move (D-144).
@@ -332,7 +345,7 @@ export default function Home() {
                 >
                   <span className={styles.reactionName}>{name}</span>
                   <kbd className={styles.key}>{hint}</kbd>
-                  <span className={styles.meaning}>{meaning}</span>
+                  {!DEMO && <span className={styles.meaning}>{meaning}</span>}
                 </button>
               );
             })}
@@ -340,7 +353,7 @@ export default function Home() {
         </section>
       ) : ratingUp ? (
         <section className={styles.panel} aria-label="Rating">
-          <h2 className={styles.question}>How much did the audience enjoy the show?</h2>
+          <h2 className={styles.question}>{DEMO ? "How much did you enjoy the show?" : "How much did the audience enjoy the show?"}</h2>
           <div className={styles.row}>
             {[1, 2, 3, 4, 5].map((n) => (
               <button
@@ -419,12 +432,10 @@ export default function Home() {
                 required
               />
             </label>
-            {choice("venue", "Where", VENUES)}
-            {choice("energy", "Mood", ENERGIES)}
-            {choice("age", "Ages", AGES)}
+            {roomChoices}
           </section>
           <button type="submit" className={styles.go} disabled={!setup.code?.trim()}>
-            {state === "done" ? "Start another show" : "Start the show"}
+            {startLabel}
           </button>
         </form>
       ) : (
@@ -433,9 +444,7 @@ export default function Home() {
             <h2>
               <span className={styles.num}>1</span> Who is in the audience?
             </h2>
-            {choice("venue", "Where", VENUES)}
-            {choice("energy", "Mood", ENERGIES)}
-            {choice("age", "Ages", AGES)}
+            {roomChoices}
           </section>
 
           <section className={styles.step}>
@@ -530,7 +539,7 @@ export default function Home() {
           </details>
 
           <button type="submit" className={styles.go} disabled={!setup.operator.trim()}>
-            {state === "done" ? "Start another show" : "Start the show"}
+            {startLabel}
           </button>
           <Link href="/face-check" className={styles.help}>Face check (Exp 54)</Link>
           {!setup.operator.trim() && <p className={styles.help}>Type your name in step 4 to start.</p>}

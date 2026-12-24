@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { API } from "./config";
 import styles from "./page.module.css";
 
-
 type Writer = { model: string; label: string; installed: boolean };
 type Prompt = { id: string; label: string };
 type Listing = {
