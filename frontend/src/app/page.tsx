@@ -430,17 +430,16 @@ export default function Home() {
             <section className={styles.step}>
               {askForToken && (
                 <p className={styles.help}>
-                  Each show runs on a paid GPU, so the live demo needs a token.
+                  Each show runs on a paid GPU, so the live demo needs a token.{" "}
                   {VIDEO_URL && (
                     <>
-                      {" "}
                       <a href={VIDEO_URL} target="_blank" rel="noopener noreferrer">
-                        Watch the video
+                        Watch a video of a show
                       </a>
-                      {REQUEST_URL ? "," : "."}
+                      .{" "}
                     </>
                   )}
-                  {REQUEST_URL && `${VIDEO_URL ? " or ask" : " Ask"} for a token below. It works for 7 days.`}
+                  {REQUEST_URL && "Request a token below; tokens last 7 days."}
                 </p>
               )}
               <label className={styles.field}>
@@ -460,9 +459,9 @@ export default function Home() {
               {startLabel}
             </button>
           </form>
-          {/* A sibling, not nested, so Enter submits only the form being typed in. The form service takes the POST. */}
+          {/* No noreferrer: a form service may check which site a request came from. */}
           {askForToken && REQUEST_URL && (
-            <form className={styles.form} action={REQUEST_URL} method="POST" target="_blank" rel="noopener noreferrer">
+            <form className={styles.form} action={REQUEST_URL} method="POST" target="_blank">
               <section className={styles.step}>
                 <label className={styles.field}>
                   <span>Name</span>
