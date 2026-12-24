@@ -14,7 +14,7 @@ import ShowSummary from "./ShowSummary";
 import RoomStrip from "./RoomStrip";
 import WriterPicker from "./WriterPicker";
 import { DEFAULT_PRESET, FACE_LIMITS, PRESETS, type Preset } from "./setupPresets";
-import { DEMO } from "./config";
+import { DEMO, REQUEST_URL, VIDEO_URL } from "./config";
 import styles from "./page.module.css";
 
 // [value the backend expects, what a first-time operator reads]
@@ -68,14 +68,17 @@ export default function Home() {
   const [preset, setPreset] = useState<Preset>(DEFAULT_PRESET);
   const [debug, setDebug] = useState(false); // the show screen's Lines switch; always off at Start
   const [confirming, setConfirming] = useState(false);
+  const [tokenFromLink, setTokenFromLink] = useState(false);
   const busy = state === "connecting" || state === "speaking";
   // Display only; whether a press sends is decided in `react`. A simulated room opens windows too.
   const canReact = room === "live" && reactionWindow !== null;
 
-  // A shared link carries the code in the fragment, which browsers never send to a server.
+  // A shared link carries the token in the fragment, which browsers never send to a server.
   useEffect(() => {
     const code = DEMO && new URLSearchParams(window.location.hash.slice(1)).get("code");
-    if (code) setSetup((s) => ({ ...s, code }));
+    if (!code) return;
+    setSetup((s) => ({ ...s, code }));
+    setTokenFromLink(true);
   }, []);
 
   // Debug view (the Lines switch) also shows the face monitor; the hook draws and keeps landmarks only while it is on.
@@ -165,6 +168,9 @@ export default function Home() {
     </>
   );
   const startLabel = state === "done" ? "Start another show" : "Start the show";
+
+  // The only way back to an idle form with a notice is a refused start, so a linked token was wrong or has expired.
+  const askForToken = !tokenFromLink || (state === "idle" && notice !== "");
 
   const ratingUp = rating === "ask" || rating === "saving";
   const showing = busy || ratingUp;
@@ -419,25 +425,65 @@ export default function Home() {
           </div>
         </section>
       ) : DEMO ? (
-        <form className={styles.form} onSubmit={onSubmit}>
-          <section className={styles.step}>
-            <label className={styles.field}>
-              <span>Access code</span>
-              <input
-                value={setup.code ?? ""}
-                onChange={(e) => set({ code: e.target.value })}
-                autoCapitalize="none"
-                autoComplete="off"
-                spellCheck={false}
-                required
-              />
-            </label>
-            {roomChoices}
-          </section>
-          <button type="submit" className={styles.go} disabled={!setup.code?.trim()}>
-            {startLabel}
-          </button>
-        </form>
+        <>
+          <form className={styles.form} onSubmit={onSubmit}>
+            <section className={styles.step}>
+              {askForToken && (
+                <p className={styles.help}>
+                  Each show runs on a paid GPU, so the live demo needs a token.
+                  {VIDEO_URL && (
+                    <>
+                      {" "}
+                      <a href={VIDEO_URL} target="_blank" rel="noopener noreferrer">
+                        Watch the video
+                      </a>
+                      {REQUEST_URL ? "," : "."}
+                    </>
+                  )}
+                  {REQUEST_URL && `${VIDEO_URL ? " or ask" : " Ask"} for a token below. It works for 7 days.`}
+                </p>
+              )}
+              <label className={styles.field}>
+                <span>Demo token</span>
+                <input
+                  value={setup.code ?? ""}
+                  onChange={(e) => set({ code: e.target.value })}
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                />
+              </label>
+              {roomChoices}
+            </section>
+            <button type="submit" className={styles.go} disabled={!setup.code?.trim()}>
+              {startLabel}
+            </button>
+          </form>
+          {/* A sibling, not nested, so Enter submits only the form being typed in. The form service takes the POST. */}
+          {askForToken && REQUEST_URL && (
+            <form className={styles.form} action={REQUEST_URL} method="POST" target="_blank" rel="noopener noreferrer">
+              <section className={styles.step}>
+                <label className={styles.field}>
+                  <span>Name</span>
+                  <input name="name" autoComplete="name" required />
+                </label>
+                <label className={styles.field}>
+                  <span>Email</span>
+                  <input name="email" type="email" autoComplete="email" required />
+                </label>
+                <label className={styles.field}>
+                  <span>Where did you find this? (optional)</span>
+                  <input name="message" />
+                </label>
+                <button type="submit" className={styles.secondary}>
+                  Request a token
+                </button>
+                <p className={styles.help}>Your name and email go only to the author, to send you a token.</p>
+              </section>
+            </form>
+          )}
+        </>
       ) : (
         <form className={styles.form} onSubmit={onSubmit}>
           <section className={styles.step}>

@@ -36,12 +36,14 @@ npm run build      # production build check
 The backend must be running on `http://localhost:8000` for the websocket (CORS allows
 `http://localhost:3000`).
 
-Two build-time variables (set them before `npm run build`):
+Build-time variables (set them before `npm run build`):
 
 | Variable | Effect |
 |---|---|
 | `NEXT_PUBLIC_API_URL` | Backend address, default `http://localhost:8000`; the websocket address is derived (`https` gives `wss`). |
-| `NEXT_PUBLIC_DEMO=1` | Public demo screen: access code, venue, mood, ages and Start only; whole-bit ratings; no camera or recording. A link ending `#code=...` fills the code in. |
+| `NEXT_PUBLIC_DEMO=1` | Public demo screen: demo token, venue, mood, ages and Start only; whole-bit ratings; no camera or recording. A link ending `#code=...` fills the token in. |
+| `NEXT_PUBLIC_REQUEST_URL` | Demo only: form-to-email endpoint (such as Formspree) behind the "Request a token" form. No form when unset. |
+| `NEXT_PUBLIC_VIDEO_URL` | Demo only: video of a show. No link when unset. |
 
 ## Stack
 

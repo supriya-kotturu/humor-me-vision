@@ -44,7 +44,7 @@ export type ShowSetup = {
   operator: string;
   room: Room;
   consent: boolean;
-  code?: string; // the demo's access code; the server ignores it outside demo mode
+  code?: string; // the demo token; the server ignores it outside demo mode
   // Read the operator's face in the browser for the reward (D-145); numbers only, never an image.
   face?: boolean;
   faceDelegate?: FaceDelegate;
