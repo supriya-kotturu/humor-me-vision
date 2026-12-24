@@ -14,7 +14,7 @@ import ShowSummary from "./ShowSummary";
 import RoomStrip from "./RoomStrip";
 import WriterPicker from "./WriterPicker";
 import { DEFAULT_PRESET, FACE_LIMITS, PRESETS, type Preset } from "./setupPresets";
-import { DEMO, REQUEST_URL, VIDEO_URL } from "./config";
+import { API, DEMO, REQUEST_URL, VIDEO_URL } from "./config";
 import styles from "./page.module.css";
 
 // [value the backend expects, what a first-time operator reads]
@@ -34,7 +34,7 @@ const ROOMS: { value: Room; title: string; body: string }[] = [
 const STATUS: Record<ShowState, string> = {
   idle: "",
   connecting: DEMO
-    ? "Waking the robot up. This can take up to two minutes."
+    ? "Waking the robot up. This can take a few minutes."
     : "Getting the robot ready. The first show can take a minute.",
   speaking: "",
   done: "That's the show!",
@@ -72,6 +72,11 @@ export default function Home() {
   const busy = state === "connecting" || state === "speaking";
   // Display only; whether a press sends is decided in `react`. A simulated room opens windows too.
   const canReact = room === "live" && reactionWindow !== null;
+
+  // The demo backend sleeps between visitors, so start waking it while the form is being filled in.
+  useEffect(() => {
+    if (DEMO) fetch(`${API}/health`, { mode: "no-cors" }).catch(() => {});
+  }, []);
 
   // A shared link carries the token in the fragment, which browsers never send to a server.
   useEffect(() => {
