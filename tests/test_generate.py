@@ -1178,7 +1178,7 @@ def test_bridge_lines_cover_the_worst_wait_for_a_bit():
 
 # --- the local writer (D-107, D-109) ---
 
-OLLAMA_ENV = ("JOKE_WRITER_PROVIDER", "JOKE_WRITER_MODEL", "OLLAMA_URL", "LLM_MODEL")
+OLLAMA_ENV = ("JOKE_WRITER_PROVIDER", "JOKE_WRITER_MODEL", "OLLAMA_URL", "OLLAMA_API_KEY", "LLM_MODEL")
 
 
 def test_the_ollama_writer_runs_with_thinking_off_the_schema_enforced_and_no_key(monkeypatch):
@@ -1299,8 +1299,8 @@ def test_a_writer_loaded_at_another_context_than_exp_24_measured_stops_the_show(
         generate.warm_up(gen, ps(("bonsai-2:4b", 10, 10), context=4096)[0])
 
 
-@pytest.mark.parametrize("local, followed", [(True, True), (False, False)])
-def test_only_the_local_writer_follows_a_redirect(local, followed):
+@pytest.mark.parametrize("local", [True, False])
+def test_only_the_local_writer_follows_a_redirect(local):
     seen = []
 
     def handler(request):
@@ -1310,7 +1310,7 @@ def test_only_the_local_writer_follows_a_redirect(local, followed):
         return httpx.Response(200, json=completion("ok"))
 
     c = llm.Client("http://fake", "k", "m", transport=httpx.MockTransport(handler), local=local)
-    if followed:
+    if local:
         assert c.chat("s", "u") == "ok"
         assert seen == [("POST", "Bearer k"), ("GET", "Bearer k")]
     else:
