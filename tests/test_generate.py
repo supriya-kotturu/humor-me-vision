@@ -1297,3 +1297,23 @@ def test_a_writer_loaded_at_another_context_than_exp_24_measured_stops_the_show(
     gen, _ = local_writer((200, completion('{"ready": true}')))
     with pytest.raises(llm.LLMError, match="context 4096, not 8192.*OLLAMA_CONTEXT_LENGTH=8192"):
         generate.warm_up(gen, ps(("bonsai-2:4b", 10, 10), context=4096)[0])
+
+
+@pytest.mark.parametrize("local, followed", [(True, True), (False, False)])
+def test_only_the_local_writer_follows_a_redirect(local, followed):
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.headers.get("authorization")))
+        if len(seen) == 1:
+            return httpx.Response(303, headers={"location": "http://fake/result?id=1"})
+        return httpx.Response(200, json=completion("ok"))
+
+    c = llm.Client("http://fake", "k", "m", transport=httpx.MockTransport(handler), local=local)
+    if followed:
+        assert c.chat("s", "u") == "ok"
+        assert seen == [("POST", "Bearer k"), ("GET", "Bearer k")]
+    else:
+        with pytest.raises(llm.LLMError, match="http 303"):
+            c.chat("s", "u")
+        assert len(seen) == 1

@@ -1,6 +1,7 @@
 """A small OpenAI-compatible chat call. `GEMINI_BASE_URL` picks the endpoint, `JOKE_WRITER_MODEL` and
 `SAFETY_CHECK_MODEL` the models, `GEMINI_API_KEY` the account (backend/sample.env); `from_env` also builds the Claude
-client (app.llm_anthropic) and the local Ollama one (`OLLAMA_URL`, no key).
+client (app.llm_anthropic) and the local Ollama one (`OLLAMA_URL`;
+`OLLAMA_API_KEY` only when it sits behind a proxy).
 
 Used by the safety filter's LLM check and the generator. Every failure is an `LLMError`, so callers can tell "the
 model said no" from "the model could not answer". Retries are opt-in and bounded by a deadline: a live show can wait
@@ -122,6 +123,10 @@ def run_with_retries(client, once: Callable[[float], str], validate: Callable[[s
             client.sleep(wait)
 
 
+def bearer(key: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
 @dataclass
 class Client:
     base_url: str
@@ -157,15 +162,16 @@ class Client:
         if json_reply:
             body["response_format"] = ({"type": "json_schema", "json_schema": {"name": "reply", "schema": json_reply}}
                                        if self.json_schema and isinstance(json_reply, dict) else {"type": "json_object"})
-        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         # httpx's timeouts are per phase and the read one is per chunk, so they alone do not bound a slow-dripping
         # reply: the body is read in chunks and cut off once `timeout` has passed in total. What remains unbounded is
         # one stalled chunk, which is still capped by the read timeout.
         stop_at = time.monotonic() + timeout
         try:
-            with httpx.Client(timeout=httpx.Timeout(timeout, connect=min(2.0, timeout)), transport=self.transport) as http:
+            # Modal answers a request that passes 150 s (a cold start) with a 303 to a result URL.
+            with httpx.Client(timeout=httpx.Timeout(timeout, connect=min(2.0, timeout)), transport=self.transport,
+                              follow_redirects=self.local) as http:
                 with http.stream("POST", f"{self.base_url.rstrip('/')}/chat/completions", json=body,
-                                 headers=headers) as resp:
+                                 headers=bearer(self.api_key)) as resp:
                     resp.raise_for_status()
                     chunks = []
                     for chunk in resp.iter_bytes():
@@ -245,7 +251,8 @@ def from_env(timeout: float = 8.0, *, role: str = "joke_writer", provider: str |
         # this client to the harness's, so the show runs what was measured.
         options.setdefault("extra_body", OLLAMA_NO_THINK)
         options.setdefault("json_schema", True)
-        return Client(os.environ.get("OLLAMA_URL") or OLLAMA_URL, "", model, timeout, local=True, **options)
+        return Client(os.environ.get("OLLAMA_URL") or OLLAMA_URL, os.environ.get("OLLAMA_API_KEY", ""), model, timeout,
+                      local=True, **options)
     if not model and not named:
         model = os.environ.get("LLM_MODEL", "")  # an unrenamed .env: the old name, a Gemini model by construction
     if model.startswith("claude"):

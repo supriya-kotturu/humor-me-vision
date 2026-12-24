@@ -72,7 +72,8 @@ def ollama_root() -> str:
 
 
 def _post(url: str, body: dict) -> None:
-    httpx.post(url, json=body, timeout=HTTP_TIMEOUT_S).raise_for_status()
+    headers = llm.bearer(os.environ.get("OLLAMA_API_KEY", ""))
+    httpx.post(url, json=body, headers=headers, timeout=HTTP_TIMEOUT_S).raise_for_status()
 
 
 def listing(http=generate._ollama_json) -> dict:

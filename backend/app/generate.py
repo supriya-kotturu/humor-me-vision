@@ -10,6 +10,7 @@ bit with no further calls, only when no thread came back, and the show then fall
 """
 import dataclasses
 import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
@@ -349,7 +350,8 @@ def _no_thread(lost: list[str]) -> GenerationError:
 
 def _ollama_json(url: str, timeout: float = 5.0) -> dict:
     import urllib.request
-    with urllib.request.urlopen(url, timeout=timeout) as r:  # noqa: S310 - the operator's own Ollama server
+    request = urllib.request.Request(url, headers=llm.bearer(os.environ.get("OLLAMA_API_KEY", "")))
+    with urllib.request.urlopen(request, timeout=timeout) as r:  # noqa: S310 - the operator's own Ollama server
         return json.loads(r.read().decode("utf-8"))
 
 
