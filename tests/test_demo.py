@@ -5,6 +5,7 @@ import json
 import logging
 import pathlib
 import sys
+import tempfile
 import time
 import types
 import urllib.request
@@ -212,7 +213,8 @@ def clock(monkeypatch):
 
 
 def said(token):
-    reply = demo.claim(token, logs=pathlib.Path("no-logs"))
+    with tempfile.TemporaryDirectory() as logs:  # its own, so no call counts toward another's limits
+        reply = demo.claim(token, logs=pathlib.Path(logs))
     demo.release()
     return reply
 
