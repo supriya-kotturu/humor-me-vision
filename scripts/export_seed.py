@@ -1,6 +1,7 @@
 """Copy the session logs into a director seed for the public demo, without what is personal: face rows, the operator's
-name, the pointer to the recording (no WAV is copied) and the typed tonight fact. Fails unless the director learns
-exactly the same from the copy as from the source. Joke lines are copied as played.
+name, the pointer to the recording (no WAV is copied), the typed tonight fact, and the prompts and unplayed jokes
+(`candidates` rows, which can repeat that fact and which only the joke cache reads; the demo has none). Fails unless
+the director learns exactly the same from the copy as from the source. Joke lines are copied as played.
 
     backend/.venv/Scripts/python scripts/export_seed.py OUT_DIR [--source data/sessions]
 """
@@ -21,11 +22,9 @@ REMOVED = "[removed]"
 
 
 def scrub(rows: list[dict]) -> list[dict]:
-    # A prompt holds the fact inside the request's JSON, so it is matched as json.dumps wrote it.
-    typed = [json.dumps(f)[1:-1] for r in rows if r["event"] == "tonight" for f in r["facts"]]
     out = []
     for row in rows:
-        if row["event"] in ("face", "face_status"):
+        if row["event"] in ("face", "face_status", "candidates"):
             continue
         row = dict(row)
         if row["event"] == "show_start":
@@ -33,9 +32,6 @@ def scrub(rows: list[dict]) -> list[dict]:
             row.update(operator="operator", audio={"consent": False, "path": None})
         elif row["event"] == "tonight":
             row["facts"] = [REMOVED] * len(row["facts"])
-        elif row["event"] == "candidates":
-            for fact in typed:
-                row["prompt"] = row["prompt"].replace(fact, REMOVED)
         out.append(row)
     return out
 

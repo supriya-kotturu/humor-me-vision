@@ -211,6 +211,12 @@ def _ended(rows: list[dict]) -> bool:
     return any(r["event"] == "show_end" for r in rows)
 
 
+def _cause(e: Exception) -> str:
+    """What a failed save tells the browser. A visitor gets no detail, which may name a path on the server."""
+    log.warning("save failed", exc_info=e)
+    return "please try again" if demo.enabled() else str(e)
+
+
 async def _rate(ws: WebSocket, live: types.SimpleNamespace, value: int) -> None:
     """Append the room's rating to the show that just ended. The file itself is asked, not a flag. A failure to read
     or write is an `error` that leaves the socket open, so the operator can retry or skip."""
@@ -225,7 +231,7 @@ async def _rate(ws: WebSocket, live: types.SimpleNamespace, value: int) -> None:
             await ws.send_json({"type": "rating_saved", "value": value})
             return
     except (ValueError, OSError) as e:
-        refusal = f"couldn't save the rating: {e}"
+        refusal = f"couldn't save the rating: {_cause(e)}"
     await ws.send_json({"type": "error", "message": refusal})
 
 
@@ -244,7 +250,7 @@ async def _pause(ws: WebSocket, live: types.SimpleNamespace, kind: str) -> None:
     except ProtocolError as e:
         await ws.send_json({"type": "error", "about": "pause", "message": str(e)})
     except OSError as e:
-        await ws.send_json({"type": "error", "about": "pause", "message": f"{kind} not saved: {e}"})
+        await ws.send_json({"type": "error", "about": "pause", "message": f"{kind} not saved: {_cause(e)}"})
 
 
 def _log_face(live: types.SimpleNamespace, msg: dict) -> None:

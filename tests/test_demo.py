@@ -1,9 +1,11 @@
 """Demo mode: the signed token, one show at a time, what the server overrides, the frozen director, and the seed export."""
+import asyncio
 import json
 import logging
 import pathlib
 import sys
 import time
+import types
 import urllib.request
 
 import pytest
@@ -255,6 +257,21 @@ def test_demo_mode_hides_what_would_cost_money_or_record(server, monkeypatch):
     assert client.post("/face-check", json={}).status_code == 404
 
 
+@pytest.mark.parametrize("save", [lambda ws, live: main._rate(ws, live, 3), lambda ws, live: main._pause(ws, live, "pause")])
+def test_a_failed_save_names_no_server_path(server, monkeypatch, save):
+    def full(*_, **__):
+        raise OSError(28, "No space left on device", "/data/sessions/a.jsonl")
+    sent = []
+
+    async def send_json(msg):
+        sent.append(msg)
+    monkeypatch.setattr(main, "_rows_of", lambda live: [{"event": "show_end"}])
+    live = types.SimpleNamespace(running=True, pauses=types.SimpleNamespace(paused=False), log=types.SimpleNamespace(write=full),
+                                 clock=types.SimpleNamespace(now=lambda: 1.0))
+    asyncio.run(save(types.SimpleNamespace(send_json=send_json), live))
+    assert [m["type"] for m in sent] == ["error"] and "/data" not in sent[0]["message"]
+
+
 def test_boot_needs_a_long_secret_and_loads_the_voice(server, monkeypatch):
     loaded = []
     monkeypatch.setattr(main, "get_tts", lambda: loaded.append(1) or FakeTTS())
@@ -286,7 +303,7 @@ def test_the_seed_export_drops_what_is_personal_and_teaches_the_same(tmp_path):
     text = (out / log.path.name).read_text(encoding="utf-8")
     assert "Alice" not in text and "thesis" not in text
     copy = read_session(out / log.path.name)
-    assert "face" not in copy[0] and "face" not in {r["event"] for r in copy}
+    assert "face" not in copy[0] and not {"face", "candidates"} & {r["event"] for r in copy}
     assert log.path.read_bytes() == original
     with pytest.raises(SystemExit):
         export(source, source)
