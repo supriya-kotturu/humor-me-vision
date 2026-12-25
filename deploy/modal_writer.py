@@ -1,11 +1,13 @@
-"""The live joke writer on Modal: Ollama with humor-qwen3-B on one T4, scaled to zero between shows.
+"""The live joke writers on Modal: Ollama on one T4, scaled to zero between shows. JOKE_WRITERS on the backend picks
+which of them a show may use.
 
 From the repo root, once (the weights are not in this repo):
 
     pip install modal && modal setup
     modal volume create humor-writer-models
-    modal volume put humor-writer-models ../humor-me/data/dpo/train/gguf/humor-qwen3-B-Q4_K_M.gguf /gguf/
-    modal volume put humor-writer-models ../humor-me/data/dpo/train/gguf/Modelfile.B /gguf/
+    for each of TRAINED, B and S2e1D2, from ../humor-me/data/dpo/train/gguf/:
+        modal volume put humor-writer-models humor-qwen3-B-Q4_K_M.gguf /gguf/
+        modal volume put humor-writer-models Modelfile.B /gguf/
     modal run deploy/modal_writer.py::create
     modal deploy deploy/modal_writer.py
 
@@ -23,7 +25,8 @@ import time
 import modal
 
 OLLAMA_VERSION = "0.40.25"  # the laptop's, so the writer runs as it was measured
-MODEL = "humor-qwen3-B"
+BASE = "qwen3:4b-instruct"
+TRAINED = ("humor-qwen3-B", "humor-qwen3-S2e1D2")
 PORT = 11434
 # Through Modal's proxy an abandoned request is cancelled only after about 2 minutes, so one endless reply (5,000+
 # tokens) held a slot and every bit behind it timed out. Real replies are at most 315 tokens (n=220); 400 take about 9.5 s on a T4.
@@ -64,11 +67,13 @@ def create():
         if subprocess.run(["ollama", "list"], capture_output=True).returncode == 0:
             break
         time.sleep(1)
+    subprocess.run(["ollama", "pull", BASE], check=True)
     gguf = pathlib.Path("/models/gguf")
-    capped = (gguf / "Modelfile.B").read_text() + f"\nPARAMETER num_predict {MAX_REPLY_TOKENS}\n"
-    (gguf / "Modelfile").write_text(capped)
-    # cwd: Ollama 0.40 resolves the Modelfile's `FROM ./` against the current folder
-    subprocess.run(["ollama", "create", MODEL, "-f", "Modelfile"], cwd=gguf, check=True)
+    sources = {BASE: f"FROM {BASE}"} | {m: (gguf / f"Modelfile.{m.rsplit('-', 1)[1]}").read_text() for m in TRAINED}
+    for model, source in sources.items():
+        (gguf / "Modelfile").write_text(f"{source}\nPARAMETER num_predict {MAX_REPLY_TOKENS}\n")
+        # cwd: Ollama 0.40 resolves the Modelfile's `FROM ./` against the current folder
+        subprocess.run(["ollama", "create", model, "-f", "Modelfile"], cwd=gguf, check=True)
     server.terminate()
     server.wait()
     volume.commit()
