@@ -15,6 +15,8 @@ reads it: about 5 minutes after the last visitor leaves, with no deploy.
 
     modal secret create humor-demo-limits FREE_SHOWS_PER_DAY=15 SHOWS_PER_DAY=15 SHOWS_PER_TOKEN=20
 
+Three shows can run at once; add SHOWS_AT_ONCE=1 or 2 to it for fewer.
+
 The free show on the screen's plain address needs a token in the screen's NEXT_PUBLIC_TRIAL_TOKEN:
 
     backend/.venv/Scripts/python scripts/demo_token.py trial --never
@@ -37,6 +39,10 @@ PORT = 8000
 GIT_SHA = (subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
            if modal.is_local() else "")
 
+# One writer, with its own GPU, per show that can run at once. Looked up here, so the writer must be deployed first.
+WRITER_URLS = ([modal.Function.from_name("humor-me-writer", name).get_web_url() for name in ("serve", "serve_2", "serve_3")]
+               if modal.is_local() else [])
+
 app = modal.App("humor-me-demo")
 volume = modal.Volume.from_name("humor-demo-data", create_if_missing=True)
 image = modal.Image.from_dockerfile(
@@ -49,6 +55,7 @@ image = modal.Image.from_dockerfile(
     "DEMO_MODE": "1",
     "JOKE_SOURCE": "llm",
     "JOKE_WRITER_PROVIDER": "ollama",
+    "WRITER_URLS": ",".join(f"{url}/v1" for url in WRITER_URLS),
     "JOKE_WRITERS": "qwen3:4b-instruct,humor-qwen3-B,humor-qwen3-S2e1D2",  # the ones deploy/modal_writer.py installs
     "JOKE_WRITER_MODEL": "humor-qwen3-B",  # the laptop's default
     "MATERIAL": "everyday",  # a fresh everyday topic for each bit; without one the writer keeps returning to toasters
@@ -64,10 +71,11 @@ image = modal.Image.from_dockerfile(
 })
 
 
-# One container, because the one-show slot lives in the process; concurrent inputs, so a second visitor reaches it and
-# is told the robot is busy. A websocket is one input: the timeout covers writer warm-up (300 s), the longest show
-# (demo.MAX_SHOW_S) and the rating. cpu, memory and scaledown_window are judgment calls, not measured.
-@app.function(image=image, volumes={"/data": volume}, cpu=2.0, memory=3072,
+# One container, because the show slots live in the process; concurrent inputs, so every visitor reaches it.
+# A websocket is one input: the timeout covers writer warm-up (300 s), the longest show (demo.MAX_SHOW_S) and the rating.
+# cpu and memory are measured (D-151): with 4 cores three voices at once take 2.2 s a line, and three loaded voices use
+# 3.1 GB. scaledown_window is a judgment call.
+@app.function(image=image, volumes={"/data": volume}, cpu=4.0, memory=5120,
               secrets=[modal.Secret.from_name("humor-demo"), modal.Secret.from_name("humor-demo-limits")],
               max_containers=1, scaledown_window=300, timeout=1800)
 @modal.concurrent(max_inputs=100)

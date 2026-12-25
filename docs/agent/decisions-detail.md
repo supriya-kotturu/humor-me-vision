@@ -2711,3 +2711,22 @@ Follow-up to D-119. User decision after a live show; measured on the session log
 - **Smile numbers.** Logged when a visitor turns smile tracking on, never used as the reward: Exp 53 failed its bar on one viewer. Visitors' logs pair smiles with ratings from more people, which a later test would need.
 - **Still left out.** The pretend audience (user: a simulated show collects no human feedback; the server forces a live room). Sound recording (privacy; user agreed). A second news refresh in one day (the first visitor of each day already fetches fresh news). The face-check page (a calibration tool). Five of the eight writers (the user's earlier choice). The reaction buttons' meanings (they describe a whole room, not one visitor).
 - **Judgment call, not measured.** Whether visitors' ratings make the show funnier, and whether visitors use the extra options.
+
+## <a id="d-151"></a>D-151 · 2026-12-25 — The hosted demo runs up to three shows at once, each on its own writer and voice (user)
+
+- **Problem.** The demo ran one show at a time, as on the laptop. The user was turned away while another visitor's show ran. A turned-away visitor may not come back. The user asked for at least two comfortable shows, with headroom.
+- **Measured: the writer.** Slowest of a bit's 3 calls when shows write at the same moment (T4, `OLLAMA_NUM_PARALLEL=3`, real prompts, 3 rounds each; a call is cut off at 10 s):
+
+  | Shows writing at once | Slowest call | Calls over 10 s |
+  |---|---|---|
+  | 1 | 4.0 to 4.7 s | 0 of 9 |
+  | 2, same writer | 7.5 to 9.3 s | 0 of 18 |
+  | 2, different writers | 8.8 to 10.2 s | 1 of 18 |
+  | 3, same writer | 14.0 to 15.2 s | 10 of 27 |
+  | 3, three writers | 19 to 33 s (a T4 holds two writers, so they evict each other) | 12 of 27 |
+
+- **Measured: the voice.** With 2 cores one voice takes 5.1 s a line; with 4 cores three voices at once take 2.2 s. Three loaded voices use 3.1 GB. So the backend goes from 2 cores and 3 GB to 4 cores and 5 GB.
+- **Options for the writer.** (a) Share one T4: cheapest, but two shows sit just under the cut-off and three pass it. (b) One bigger GPU: an L4 was still queued after 6 minutes, so it was not measured, and a visitor could not wait that long. `OLLAMA_NUM_PARALLEL=6` on a T4 failed with a server error (likely out of memory with two writers loaded; not checked). (c) One function with three containers: Modal would spread one show's calls and its GPU check over the containers. (d) **One Modal function with its own T4 per show (chosen):** each show runs as the single show already did, and the extra GPUs start only when shows overlap.
+- **How.** A show takes a `Stage` (`main.py`): a voice and a writer URL, the lowest number first, since its GPU is the likeliest to be awake. `deploy/modal_backend.py` looks up the three writer URLs, so the writer is deployed first. `SHOWS_AT_ONCE` in `humor-demo-limits` lowers the three without a deploy. The demo no longer unloads other writers at the start. The laptop is unchanged: one voice, one writer, one show.
+- **Load test.** On a separate copy, three visitors started 3 s apart from cold and played 3 bits each (two on B, one on S2e1D2). First audio after 33 to 37 s, no stock jokes, longest silence 1.2 s. A fourth was told to wait. Writing took 5.3 to 7.3 s a bit, except one bit at 12.1 s: a malformed reply whose retry timed out, which cost one of its three versions and no silence. A solo hosted show (`93440afe9f2f`) had two bits as slow, so sharing is not the cause. One run, with scripted visitors.
+- **Cost.** The 15 shows a day still bound the bill. A show on a second GPU pays for its own idle 5 minutes, so overlapping shows save nothing, and 4 cores cost more than 2. Not measured on a bill yet: check it after the first busy day.

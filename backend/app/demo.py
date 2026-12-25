@@ -1,4 +1,4 @@
-"""Demo mode (DEMO_MODE=1): a public link that needs a signed token, one show at a time. No audio or video is recorded.
+"""Demo mode (DEMO_MODE=1): a public link that needs a signed token, a few shows at a time. No audio or video is recorded.
 The show log keeps the line a visitor types for the news, and numbers from their face only if they turn smile tracking on.
 Settings are read when used, so with DEMO_MODE unset none of this changes anything."""
 import hashlib
@@ -15,7 +15,7 @@ from app import writers
 
 LABELS = {"qwen3:4b-instruct": "Before training", "humor-qwen3-B": "Trained to be funnier",  # plain words for visitors
           "humor-qwen3-S2e1D2": "Trained on everyday topics, then to be funnier"}
-MAX_SHOW_S = 900  # a paused or silent tab must not hold the one slot for ever (judgment call, not measured)
+MAX_SHOW_S = 900  # a paused or silent tab must not hold a slot for ever (judgment call, not measured)
 TRIAL = "trial"  # the label of the token built into the public page
 CLAIMS = "claims.txt"
 SPENT = "This token has no shows left. If you're interested in the project or want to hire its creator, reach out for a new one."
@@ -24,7 +24,7 @@ MIN_SECRET_CHARS = 32  # anyone holding a token can guess a weak secret offline
 LABEL = r"[a-z0-9-]{1,32}"
 TOKEN = re.compile(rf"({LABEL})\.([0-9]{{1,12}})\.([0-9a-f]{{64}})")  # label, expiry (unix s, 0 = never), HMAC
 log = logging.getLogger("uvicorn.error")  # nothing configures app.* loggers, so their info lines are never printed
-_on_stage = False
+_on_stage = 0  # shows running now
 
 
 def enabled() -> bool:
@@ -91,6 +91,17 @@ def limits() -> tuple[int, int, int]:
                  (("FREE_SHOWS_PER_DAY", 15), ("SHOWS_PER_DAY", 15), ("SHOWS_PER_TOKEN", 20)))
 
 
+def writer_urls() -> list[str]:
+    return [url for url in os.environ.get("WRITER_URLS", "").split(",") if url]
+
+
+def at_once() -> int:
+    """How many shows can run together: one per writer in WRITER_URLS, or fewer when SHOWS_AT_ONCE says so. Two shows on one
+    T4 write slowly enough to come near the 10 s cut-off, and three pass it (D-151)."""
+    writers_up = len(writer_urls()) or 1
+    return max(1, min(writers_up, int(os.environ.get("SHOWS_AT_ONCE") or writers_up)))
+
+
 def shows_left(label: str, logs: pathlib.Path) -> dict:
     """{"today": shows this token label can still start in the last 24 hours' budget, "token": what is left of its life, or
     None for the plain link, "per_token": what a new one gets}. From claims.txt, where every start is counted, so a restart does not reset it."""
@@ -107,7 +118,7 @@ def shows_left(label: str, logs: pathlib.Path) -> dict:
 
 def claim(token: str | None, writer: str | None = None, prompt: str | None = None,
           *, logs: pathlib.Path) -> str | None:
-    """Takes the one show slot and returns None, or returns why not. Not async, so nothing can run between the check
+    """Takes a show slot and returns None, or returns why not. Not async, so nothing can run between the check
     and the claim."""
     global _on_stage
     if refusal := token_refusal(token):
@@ -116,8 +127,8 @@ def claim(token: str | None, writer: str | None = None, prompt: str | None = Non
         return "That joke writer is not on offer."
     if prompt and prompt not in writers.PROMPT_IDS:
         return "That writing style is not on offer."
-    if _on_stage:
-        return "The robot is on stage. Try again in a few minutes."
+    if _on_stage >= at_once():
+        return "Every robot is on stage right now. Try again in a few minutes."
     left = shows_left(_label(token), logs)
     if left["token"] == 0:
         return SPENT
@@ -127,14 +138,14 @@ def claim(token: str | None, writer: str | None = None, prompt: str | None = Non
     logs.mkdir(parents=True, exist_ok=True)
     with (logs / CLAIMS).open("a", encoding="utf-8") as f:
         f.write(f"{now():.0f} {_label(token)}\n")
-    _on_stage = True
+    _on_stage += 1
     log.info("demo show started for token %s", _label(token))
     return None
 
 
 def release() -> None:
     global _on_stage
-    _on_stage = False
+    _on_stage = max(0, _on_stage - 1)
 
 
 def override(start: dict, token: str) -> dict:
