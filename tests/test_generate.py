@@ -239,7 +239,7 @@ def test_the_prompt_holds_the_identity_the_rules_and_teens_only_for_teens():
 
 @pytest.mark.parametrize("age", ["mixed", "teens"])
 def test_every_bridge_line_passes_the_rules(age):
-    assert all(safety.check_rules(t, age).ok for t in generate.BRIDGES)
+    assert all(safety.check_rules(t, age).ok for t in (*generate.BRIDGES, *generate.DEMO_BRIDGES))
 
 
 # --- the gen-v4 generator: one thread per call, three calls in parallel on one prompt (D-110) ---
