@@ -12,9 +12,9 @@ import FaceMonitor from "./FaceMonitor";
 import { FACE_LOST_TEXT, PRESENCE_TEXT } from "./monitorBars";
 import ShowSummary from "./ShowSummary";
 import RoomStrip from "./RoomStrip";
-import WriterPicker from "./WriterPicker";
+import WriterPicker, { type Writer } from "./WriterPicker";
 import { DEFAULT_PRESET, FACE_LIMITS, PRESETS, type Preset } from "./setupPresets";
-import { API, DEMO, REQUEST_URL, VIDEO_URL } from "./config";
+import { DEMO, REQUEST_URL, VIDEO_URL } from "./config";
 import styles from "./page.module.css";
 
 // [value the backend expects, what a first-time operator reads]
@@ -43,7 +43,7 @@ const STATUS: Record<ShowState, string> = {
     : "Can't reach the show server. Start the backend (see the README), then try again.",
 };
 
-// A visitor is a one-person live room on their own device: no camera, no recording, one rating per bit.
+// A visitor is a one-person live room on their own device: no recording, one rating per bit, camera only if asked for.
 const DEMO_SETUP: Partial<ShowSetup> = { operator: "visitor", room: "live", face: false, rateLines: false };
 
 export default function Home() {
@@ -69,32 +69,23 @@ export default function Home() {
   const [debug, setDebug] = useState(false); // the show screen's Lines switch; always off at Start
   const [confirming, setConfirming] = useState(false);
   const [tokenFromLink, setTokenFromLink] = useState(false);
-  // Demo only. null until /writers settles, so its row can be held; empty means no choice to offer.
-  const [writers, setWriters] = useState<[string, string][] | null>(DEMO ? null : []);
+  const [writers, setWriters] = useState<Writer[]>([]); // demo only, for the writer's label on the show screen
   const busy = state === "connecting" || state === "speaking";
   // Display only; whether a press sends is decided in `react`. A simulated room opens windows too.
   const canReact = room === "live" && reactionWindow !== null;
 
-  // The demo backend sleeps between visitors, so this request also wakes it while the form is being filled in. Start
-  // never waits for it: without a reply the server's default writer performs.
-  useEffect(() => {
-    if (!DEMO) return;
-    fetch(`${API}/writers`)
-      .then((r) => r.json())
-      .then((d: { enabled: boolean; default: string; writers: { model: string; label: string; installed: boolean }[] }) => {
-        if (!d.enabled) return setWriters([]);
-        setWriters(d.writers.filter((w) => w.installed).map((w) => [w.model, w.label]));
-        setSetup((s) => ({ ...s, writer: d.default }));
-      })
-      .catch(() => setWriters([]));
-  }, []);
-
-  // A shared link carries the token in the fragment, which browsers never send to a server.
+  // A shared link carries the token in the fragment, which browsers never send to a server. It is then taken out of the
+  // address bar, since visitors record and share their screens; sessionStorage keeps it across a reload.
   // `hashchange` covers a link pasted into the tab that is already open, which does not reload the page.
   useEffect(() => {
     if (!DEMO) return;
     const readCode = () => {
-      const code = new URLSearchParams(window.location.hash.slice(1)).get("code");
+      const linked = new URLSearchParams(window.location.hash.slice(1)).get("code");
+      if (linked) {
+        sessionStorage.setItem("code", linked);
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+      const code = linked ?? sessionStorage.getItem("code");
       if (!code) return;
       setSetup((s) => ({ ...s, code }));
       setTokenFromLink(true);
@@ -148,6 +139,8 @@ export default function Home() {
     setConfirming(false);
     setDebug(!!run.debug);
     start(run);
+    // The demo's form is only hidden, and a field left focused in it would swallow the rating keys.
+    if (DEMO) (document.activeElement as HTMLElement | null)?.blur();
     set({ consent: false, face: false }); // consent is for one show; the next one asks again
   };
 
@@ -169,7 +162,7 @@ export default function Home() {
   const faceStale = preset === "face" && !setup.face; // launch() cleared the camera but kept the preset
 
   // A row of buttons rather than a dropdown, so every option is visible at once.
-  const choice = (name: "venue" | "energy" | "age" | "writer", text: string, options: [string, string][]) => (
+  const choice = (name: "venue" | "energy" | "age", text: string, options: [string, string][]) => (
     <fieldset className={styles.choice}>
       <legend>{text}</legend>
       <div className={styles.chips}>
@@ -196,10 +189,11 @@ export default function Home() {
   const askForToken = !tokenFromLink || notice.includes("token");
 
   // A visitor is shown the writer's label, never a model id.
-  const writerName = DEMO ? writers?.find(([model]) => model === writer)?.[1] : writer;
+  const writerName = DEMO ? writers.find((w) => w.model === writer)?.label : writer;
 
   const ratingUp = rating === "ask" || rating === "saving";
   const showing = busy || ratingUp;
+  const monitorUp = busy && debug && faceOn && !!faceView;
   const status = state === "done" && endStatus === "aborted" ? "The show ended early." : STATUS[state];
 
   return (
@@ -209,7 +203,7 @@ export default function Home() {
           <h1>humor-me</h1>
           <p>
             {DEMO
-              ? "A robot comedian performs three short bits. Turn your sound on and turn off silent mode, then rate each bit with a tap or a key. We save your ratings, but never use your camera or microphone."
+              ? "A robot comedian performs three short bits. Turn your sound on and turn off silent mode, then rate each bit with a tap or a key. We save your ratings and what you pick or type. We never use your microphone, and your camera only if you turn it on."
               : "A robot comedian that listens to the room. Pick a few settings, press Start, and it performs."}
           </p>
         </header>
@@ -261,14 +255,15 @@ export default function Home() {
       {busy && faceOn && (
         <p className={`${styles.camera} ${styles.cameraOn}`} role="status">
           camera on
-          {faceStats &&
+          {!DEMO &&
+            faceStats &&
             ` · ${faceStats.fps.toFixed(1)} fps · worker ${faceStats.workerMs.toFixed(0)} ms · main ${faceStats.mainMs.toFixed(1)} ms` +
               (faceStats.dropped > 0 ? ` · ${faceStats.dropped} dropped` : "") +
               (faceStats.late > 0 ? ` · ${faceStats.late} late` : "") +
               (faceStats.cameraGaps > 0 ? ` · ${faceStats.cameraGaps} camera gap` : "")}
         </p>
       )}
-      {busy && debug && faceOn && faceView && (
+      {monitorUp && faceView && (
         <FaceMonitor
           stream={faceView.stream}
           contours={faceView.contours}
@@ -297,7 +292,7 @@ export default function Home() {
       {busy ? (
         // One fixed-size slot from "getting ready" to the last line, so the reaction buttons below never move.
         // Audience mode: no line text anywhere in the page, only the wave.
-        <div className={debug ? styles.linesSlot : styles.lineSlot}>
+        <div className={`${debug ? styles.linesSlot : styles.lineSlot} ${monitorUp ? styles.besideMonitor : ""}`}>
           {soundOff ? (
             // In the lines' slot, so the buttons below don't move.
             <p className={styles.line} role="alert">
@@ -341,9 +336,9 @@ export default function Home() {
         </p>
       )}
 
-      {/* After the show rating, not before: the smile chart could otherwise colour how the show is rated. Not in the demo,
-          where ratings teach the robot nothing. */}
-      {!DEMO && state === "done" && !ratingUp && summary && <ShowSummary summary={summary} />}
+      {/* After the show rating, not before: the smile chart could otherwise colour how the show is rated. The demo leaves out
+          "what the robot learnt", since a visitor's ratings teach it nothing. */}
+      {state === "done" && !ratingUp && summary && <ShowSummary summary={DEMO ? { ...summary, learnt: null } : summary} />}
 
       {busy ? (
         <section className={styles.panel} aria-label="Reactions">
@@ -456,78 +451,7 @@ export default function Home() {
             )}
           </div>
         </section>
-      ) : DEMO ? (
-        <>
-          <form className={styles.form} onSubmit={onSubmit}>
-            <section className={styles.step}>
-              {askForToken && (
-                <p className={styles.help}>
-                  Each show runs on a paid GPU, so the live demo needs a token.{" "}
-                  {VIDEO_URL && (
-                    <>
-                      <a href={VIDEO_URL} target="_blank" rel="noopener noreferrer">
-                        Watch a video of a show
-                      </a>
-                      .{" "}
-                    </>
-                  )}
-                  {REQUEST_URL && "Request a token below; tokens last 7 days."}
-                </p>
-              )}
-              <label className={styles.field}>
-                <span>Demo token</span>
-                <input
-                  value={setup.code ?? ""}
-                  onChange={(e) => set({ code: e.target.value })}
-                  autoCapitalize="none"
-                  autoComplete="off"
-                  spellCheck={false}
-                  required
-                />
-              </label>
-              {roomChoices}
-              {/* Last, because it can arrive late and must not move the fields above. */}
-              {writers === null ? (
-                // Same shape as the choice that replaces it, so Start doesn't move when the list arrives.
-                <fieldset className={styles.choice}>
-                  <legend>Joke writer</legend>
-                  <div className={styles.chips}>
-                    <span className={styles.chip}>waking the robot...</span>
-                  </div>
-                </fieldset>
-              ) : (
-                writers.length > 0 && choice("writer", "Joke writer", writers)
-              )}
-            </section>
-            <button type="submit" className={styles.go} disabled={!setup.code?.trim()}>
-              {startLabel}
-            </button>
-          </form>
-          {/* No noreferrer: a form service may check which site a request came from. */}
-          {askForToken && REQUEST_URL && (
-            <form className={styles.form} action={REQUEST_URL} method="POST" target="_blank">
-              <section className={styles.step}>
-                <label className={styles.field}>
-                  <span>Name</span>
-                  <input name="name" autoComplete="name" required />
-                </label>
-                <label className={styles.field}>
-                  <span>Email</span>
-                  <input name="email" type="email" autoComplete="email" required />
-                </label>
-                <label className={styles.field}>
-                  <span>Where did you find this? (optional)</span>
-                  <input name="message" />
-                </label>
-                <button type="submit" className={styles.secondary}>
-                  Request a token
-                </button>
-                <p className={styles.help}>A form service emails these to the author, who uses them only to send you a token.</p>
-              </section>
-            </form>
-          )}
-        </>
-      ) : (
+      ) : DEMO ? null : (
         <form className={styles.form} onSubmit={onSubmit}>
           <section className={styles.step}>
             <h2>
@@ -633,6 +557,84 @@ export default function Home() {
           <Link href="/face-check" className={styles.help}>Face check (Exp 54)</Link>
           {!setup.operator.trim() && <p className={styles.help}>Type your name in step 4 to start.</p>}
         </form>
+      )}
+
+      {DEMO && (
+        // Hidden, not unmounted, during a show: the picks survive it and the news is not fetched again.
+        <div className={styles.form} hidden={showing}>
+          <form className={styles.form} onSubmit={onSubmit}>
+            <section className={styles.step}>
+              {askForToken && (
+                <p className={styles.help}>
+                  Each show runs on a paid GPU, so the live demo needs a token.{" "}
+                  {VIDEO_URL && (
+                    <>
+                      <a href={VIDEO_URL} target="_blank" rel="noopener noreferrer">
+                        Watch a video of a show
+                      </a>
+                      .{" "}
+                    </>
+                  )}
+                  {REQUEST_URL && "Request a token below; tokens last 7 days."}
+                </p>
+              )}
+              <label className={styles.field}>
+                <span>Demo token</span>
+                {/* Masked: visitors record and share their screens. */}
+                <input
+                  type="password"
+                  value={setup.code ?? ""}
+                  onChange={(e) => set({ code: e.target.value })}
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                />
+              </label>
+              {roomChoices}
+              <WriterPicker onChange={(choice) => set(choice)} onList={setWriters}>
+                {/* A fixed height, so Start stays put when the news arrives. */}
+                <div className={styles.news}>
+                  <TonightPanel token={setup.code} onChange={(tonight) => set({ tonight })} />
+                </div>
+              </WriterPicker>
+              <label className={styles.consent}>
+                <input type="checkbox" checked={!!setup.face} onChange={(e) => set({ face: e.target.checked })} />
+                Track my smile (optional)
+              </label>
+              <p className={styles.help}>
+                The video never leaves your browser; only numbers such as a smile score are sent and saved. It does not change
+                the jokes.
+              </p>
+            </section>
+            <button type="submit" className={styles.go} disabled={!setup.code?.trim()}>
+              {startLabel}
+            </button>
+          </form>
+          {/* No noreferrer: a form service may check which site a request came from. */}
+          {askForToken && REQUEST_URL && (
+            <form className={styles.form} action={REQUEST_URL} method="POST" target="_blank">
+              <section className={styles.step}>
+                <label className={styles.field}>
+                  <span>Name</span>
+                  <input name="name" autoComplete="name" required />
+                </label>
+                <label className={styles.field}>
+                  <span>Email</span>
+                  <input name="email" type="email" autoComplete="email" required />
+                </label>
+                <label className={styles.field}>
+                  <span>Where did you find this? (optional)</span>
+                  <input name="message" />
+                </label>
+                <button type="submit" className={styles.secondary}>
+                  Request a token
+                </button>
+                <p className={styles.help}>A form service emails these to the author, who uses them only to send you a token.</p>
+              </section>
+            </form>
+          )}
+        </div>
       )}
     </main>
   );

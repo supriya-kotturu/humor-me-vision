@@ -64,6 +64,14 @@
   min-height: 15em;
 }
 
+/* Clear of the face monitor, which is fixed over the left 284px; wider windows have room for both, and phones stack them. */
+@media (min-width: 641px) and (max-width: 1440px) {
+  .besideMonitor {
+    width: min(52rem, 100% - 300px);
+    margin-left: 300px;
+  }
+}
+
 .lineSlot > .line,
 .linesSlot > .line {
   font-size: inherit;
@@ -219,12 +227,6 @@
   color: var(--on-accent);
 }
 
-/* The placeholder while the writers load is not a control. */
-.chips > span.chip {
-  cursor: default;
-  opacity: 0.6;
-}
-
 /* The radio stays in the page for keyboard and screen readers; the pill around it is what people see. */
 .chip input,
 .chipOn input,
@@ -317,6 +319,35 @@
   flex-direction: column;
   gap: 4px;
   font-size: 0.9rem;
+}
+
+/* ---- Demo setup ---- */
+
+.form[hidden] {
+  display: none;
+}
+
+.news {
+  height: 16rem;
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid var(--border-dim);
+  border-radius: 12px;
+}
+
+/* A fieldset is otherwise as wide as its longest row, and would spill out of the box. */
+[data-demo] .tonight {
+  min-width: 0;
+}
+
+/* The visitor's own line first, or it sits below forty headlines. */
+[data-demo] .tonight .factRow,
+[data-demo] .tonight > [role="status"] {
+  order: -1;
+}
+
+[data-demo] .tonight .factRow input {
+  min-width: 0;
 }
 
 /* ---- During the show ---- */
@@ -506,7 +537,10 @@
   }
 
   /* A visitor rates on the phone: all four buttons must be on screen without scrolling. */
+  /* Its own scroll box: `position: sticky` below does not work against the page, whose body hides overflow. */
   .stage[data-demo] {
+    height: 100dvh;
+    overflow: hidden auto;
     gap: 12px;
     padding-top: 40px;
   }
@@ -516,8 +550,25 @@
   }
 
   /* Below 16px Safari zooms the page when a field is focused. */
-  [data-demo] .field input {
+  [data-demo] .field input,
+  [data-demo] .field select,
+  [data-demo] .tonight .factRow input {
     font-size: 16px;
+  }
+
+  /* With Lines and the face monitor on, the page is taller than the phone: the buttons stay, the rest scrolls. */
+  .stage[data-demo] > .panel {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    flex-shrink: 0;
+    padding: 8px 0;
+    background: var(--background);
+  }
+
+  [data-demo] .camera {
+    max-width: calc(100% - 140px);
+    text-align: left;
   }
 }
 
