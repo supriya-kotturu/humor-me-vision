@@ -285,7 +285,7 @@ export default function Home() {
               <ul>
                 <li>Your ratings, your picks, and your note about tonight if you add one</li>
                 <li>With your camera on: numbers for your smile, blinks and head turns</li>
-                <li>Never your video, and never your voice</li>
+                <li>Never your video</li>
               </ul>
             </details>
           )}
@@ -681,14 +681,18 @@ export default function Home() {
                   <TonightPanel bits={setup.bits} token={setup.code} onChange={(tonight) => set({ tonight })} />
                 </div>
               </WriterPicker>
-              <label className={styles.consent}>
-                <input type="checkbox" checked={!!setup.face} onChange={(e) => set({ face: e.target.checked })} />
-                Let the robot see me smile (optional)
-              </label>
-              <p className={styles.help}>
-                Your video stays on your device. We only keep numbers, like how big the smile was.
-              </p>
-              {setup.face && faceLimits}
+              <div className={styles.smile}>
+                <p>
+                  <strong>Smile for the robot?</strong> It can&apos;t hear you laugh. Turn on your camera and help us find out if a
+                  smile says as much as a rating. At the end, you&apos;ll see when you smiled.
+                </p>
+                <label className={styles.consent}>
+                  <input type="checkbox" checked={!!setup.face} onChange={(e) => set({ face: e.target.checked })} />
+                  Yes, use my camera
+                </label>
+                <p className={styles.help}>Your video stays on your device. We only keep numbers.</p>
+                {setup.face && faceLimits}
+              </div>
             </section>
             {left.today !== undefined && (
               <div className={styles.beforeStart} role="status">

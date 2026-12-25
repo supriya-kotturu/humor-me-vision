@@ -695,6 +695,16 @@
 }
 
 /* Face reward limits (Exp 54): quiet, like .help, so it informs without crowding the form. */
+.smile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
 .info { margin-top: 12px; font-size: 0.85rem; }
 .info summary {
   display: inline-block;
