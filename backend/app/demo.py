@@ -12,7 +12,6 @@ from fastapi import HTTPException
 
 from app import writers
 
-BITS = 3
 LABELS = {"qwen3:4b-instruct": "Before training", "humor-qwen3-B": "Trained to be funnier",  # plain words for visitors
           "humor-qwen3-S2e1D2": "Trained on everyday topics"}
 MAX_SHOW_S = 900  # a paused or silent tab must not hold the one slot for ever (judgment call, not measured)

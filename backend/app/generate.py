@@ -415,6 +415,10 @@ class LiveSafety:
         self.allow_people: frozenset = frozenset()  # D-120: approved public figures, per show
         self.allow_caps: frozenset = frozenset()  # D-119: the show sets it from tonight's approved gists; empty otherwise
 
+    def ping(self) -> None:
+        """Raises `llm.LLMError` when the checker cannot answer at all, such as a revoked key."""
+        self.client.chat("Reply with JSON only.", '{"ready": true}', json_reply=True)
+
     def _people(self) -> tuple:
         return (self.allow_people,) if self.allow_people else ()
 
