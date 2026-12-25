@@ -1,0 +1,309 @@
+"""Demo mode: the signed token, one show at a time, what the server overrides, the frozen director, and the seed export."""
+import asyncio
+import json
+import logging
+import pathlib
+import sys
+import time
+import types
+import urllib.request
+
+import pytest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "backend"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import demo, safety  # noqa: E402
+from app.log import SessionLog, read_session  # noqa: E402
+from scripts import demo_token  # noqa: E402
+from scripts.export_seed import export  # noqa: E402
+from test_bit_label import Rater, go  # noqa: E402
+from test_show_loop import FAST, FakeTTS, main, press, pump, start  # noqa: E402
+
+SECRET, NOW = "0123456789abcdef" * 4, 1_800_000_000
+with pytest.MonkeyPatch.context() as _env:
+    _env.setenv("DEMO_SECRET", SECRET)
+    TOKEN = demo.make_token("prof-1", 0)
+STOPPED = "The show stopped early. Please try again."
+BASE, TRAINED = "qwen3:4b-instruct", "humor-qwen3-S2e1D2"
+
+
+@pytest.fixture
+def server(monkeypatch, tmp_path):
+    seed, logs = tmp_path / "seed", tmp_path / "logs"
+    go(seed, Rater([3], [3]))  # one earlier live show for the director to learn from
+    (tmp_path / "blocklist.txt").write_text("zzzplaceholder\n", encoding="utf-8")  # visitors get a live room
+    monkeypatch.setattr(safety, "BLOCKLIST_LOCAL", tmp_path / "blocklist.txt")
+    monkeypatch.setenv("DEMO_MODE", "1")
+    monkeypatch.setenv("DEMO_SECRET", SECRET)
+    monkeypatch.delenv("JOKE_WRITERS", raising=False)
+    monkeypatch.delenv("JOKE_WRITER_MODEL", raising=False)
+    monkeypatch.setattr(demo, "_on_stage", False)
+    monkeypatch.setattr(main, "get_tts", FakeTTS)
+    monkeypatch.setattr(main, "seed_dir", seed)
+    monkeypatch.setattr(main, "sessions_dir", logs)
+    monkeypatch.setattr(main, "reaction_config", FAST)
+    return seed, logs
+
+
+def connect():
+    return TestClient(main.app).websocket_connect("/ws")
+
+
+def begin(code=TOKEN, room="sim", **extra):
+    return {**start(room), **({} if code is None else {"code": code}), **extra}
+
+
+def refused(ws, msg):
+    ws.send_json(msg)
+    reply = ws.receive_json()
+    assert (reply["type"], reply["about"]) == ("error", "start")
+    return reply["message"]
+
+
+def watch(ws):
+    """Pump to the end of a live show, answering every joke so no window has to time out."""
+    return pump(ws, on_open=lambda m: press(ws, m, "K"))
+
+
+def played(ws):
+    assert watch(ws)[-1]["status"] == "finished"
+
+
+def test_a_wrong_or_missing_token_is_refused_and_the_socket_stays_open(server):
+    with connect() as ws:
+        for code in (None, "nope", "\ud800", 7):
+            assert "not right" in refused(ws, {**begin(None), "code": code})
+        assert "expired" in refused(ws, begin(demo.make_token("prof-1", 1)))
+        ws.send_json(begin())
+        played(ws)
+
+
+def test_a_second_show_is_refused_while_one_runs_and_a_dropped_socket_frees_the_slot(server):
+    with connect() as first:
+        first.send_json(begin())
+        pump(first, stop=lambda m: m["type"] == "writer")  # running: it now waits for a "played" that never comes
+        with connect() as second:
+            assert "on stage" in refused(second, begin())
+    with connect() as third:
+        third.send_json(begin())
+        played(third)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_slot_is_free_after_a_show_that_finished_or_failed(server, monkeypatch, fails):
+    def broken(*args):
+        raise ValueError("no writer")
+
+    with monkeypatch.context() as m, connect() as ws:
+        if fails:
+            m.setattr(main, "make_stack", broken)
+        ws.send_json(begin())
+        seen = watch(ws)
+    assert seen[-1]["status"] == ("aborted" if fails else "finished")
+    assert [x["message"] for x in seen if x["type"] == "error"] == ([STOPPED] if fails else [])
+    with connect() as ws:
+        ws.send_json(begin())
+        played(ws)
+
+
+def test_a_show_that_outlives_the_limit_is_stopped_and_frees_the_slot(server, monkeypatch):
+    _, logs = server
+    with monkeypatch.context() as m, connect() as ws:
+        m.setattr(demo, "MAX_SHOW_S", 0.2)
+        ws.send_json(begin())
+        seen = []
+        while not seen or seen[-1]["type"] != "show_end":  # never sends "played", as a paused or frozen tab would not
+            frame = ws.receive()
+            if frame.get("text"):
+                seen.append(json.loads(frame["text"]))
+    assert (seen[-1]["status"], seen[-1]["ratable"]) == ("aborted", True)
+    assert [x["message"] for x in seen if x["type"] == "error"] == [STOPPED]
+    (path,) = logs.iterdir()
+    assert (read_session(path)[-1]["event"], read_session(path)[-1]["status"]) == ("show_end", "aborted")
+    with connect() as ws:
+        ws.send_json(begin())
+        played(ws)
+
+
+def test_a_visitors_show_is_3_live_bits_from_the_seed_and_records_nothing_asked_for(server, monkeypatch, caplog):
+    seed, logs = server
+    before = {p.name: p.read_bytes() for p in seed.iterdir()}
+    read, real = [], main.load_sessions
+    monkeypatch.setattr(main, "load_sessions", lambda d: read.append(d) or real(d))
+    cached_from, build = [], main.build_pool
+    monkeypatch.setattr(main, "build_pool", lambda lines, sessions: cached_from.append(sessions) or build(lines, sessions))
+    caplog.set_level(logging.DEBUG)
+    with connect() as ws:
+        ws.send_json(begin(operator="Alice", consent=True, face=True, face_delegate="GPU"))
+        ws.send_json({"type": "face_status", "state": "failed", "reason": "denied"})
+        seen = pump(ws, stop=lambda m: m["type"] == "line")
+        ws.send_json({"type": "face", "t": 1.0, "smile": 0.5, "squint": 0, "jaw": 0, "present": True})  # mid-show
+        seen += watch(ws)
+    (path,) = logs.iterdir()  # the log and no recording
+    rows = read_session(path)
+    assert not any(m["type"] == "record" for m in seen)
+    assert rows[0]["room"] == "live" and rows[0]["operator"] == "visitor" and rows[0]["audio"]["consent"] is False
+    assert rows[0]["face"] == {"requested": False, "delegate": None}
+    assert not {"face", "face_status"} & {r["event"] for r in rows}
+    assert sum(r["event"] == "bit_end" for r in rows) == 3
+    assert cached_from == [[]]  # no joke from an earlier show is played to a visitor
+    assert read == [seed] and {p.name: p.read_bytes() for p in seed.iterdir()} == before
+    for private in (TOKEN.rsplit(".", 1)[1], SECRET):  # the signature is in every form of the token
+        assert private not in caplog.text and private not in path.read_text(encoding="utf-8")
+    assert [r.getMessage() for r in caplog.records if "prof-1" in r.getMessage()] == ["demo show started for token prof-1"]
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    monkeypatch.setenv("DEMO_SECRET", SECRET)
+    monkeypatch.setattr(demo, "_on_stage", False)
+    monkeypatch.setattr(demo, "now", lambda: NOW)
+
+
+def said(token):
+    reply = demo.claim(token)
+    demo.release()
+    return reply
+
+
+def test_only_a_signed_unexpired_token_is_accepted(clock, monkeypatch):
+    live, gone = demo.make_token("guest", NOW + 86400), demo.make_token("guest", NOW - 1)
+    assert said(live) is None and said(demo.make_token("prof-1", 0)) is None
+    assert "expired" in said(gone)
+
+    label, expires, signature = gone.split(".")
+    forged = [f"{label}.{NOW + 10}.{signature}", f"{label}.0.{signature}", f"prof-1.{live.split('.', 1)[1]}",
+              f"{label}.{int(expires) - 1}.{signature}",  # tampered and expired: not ours, so not told it expired
+              f"{live}.x", f"{label}.{signature}", f"{label}.soon.{signature}", f"Guest.0.{signature}",
+              f"{label}.0.{'é' * 64}", "\ud800.0.x", "", None]
+    assert {said(token) for token in forged} == {"That demo token is not right."}
+
+    monkeypatch.setenv("DEMO_SECRET", f" {SECRET}\n")
+    assert said(live) is None
+    monkeypatch.setenv("DEMO_SECRET", SECRET[::-1])
+    assert "not right" in said(live)
+
+
+def test_the_script_makes_a_token_the_server_accepts(clock, monkeypatch, capsys):
+    monkeypatch.setattr(demo_token, "time", lambda: NOW)
+    demo_token.main(["prof-1", "--url", "https://demo.example/"])
+    token, expires, link = capsys.readouterr().out.splitlines()
+    assert token.split(".")[:2] == ["prof-1", str(NOW + 7 * 86400)] and said(token) is None
+    assert link == f"https://demo.example/#code={token}"
+    assert time.strftime("%Y-%m-%d %H:%M", time.localtime(NOW + 7 * 86400)) in expires
+    demo_token.main(["prof-1", "--never"])
+    token, expires = capsys.readouterr().out.splitlines()
+    assert token == TOKEN and expires == "expires: never"
+
+    for bad in (["prof-1", "--never", "--days", "7"], ["prof-1", "--days", "0"], ["Prof Smith"]):
+        with pytest.raises(SystemExit):
+            demo_token.main(bad)
+    monkeypatch.delenv("DEMO_SECRET")
+    with pytest.raises(SystemExit, match="DEMO_SECRET"):
+        demo_token.main(["prof-1"])
+
+
+def test_the_override_drops_the_news_and_the_prompt_settings():
+    out = demo.override({"tonight": {"facts": ["x"]}, "writer": "w", "prompt": "p", "distinct": True})
+    assert (out["tonight"], out["writer"], out["prompt"], out["distinct"]) == (None, "w", None, None)
+
+
+@pytest.fixture
+def two_writers(server, monkeypatch):
+    for name, value in (("JOKE_SOURCE", "llm"), ("JOKE_WRITER_PROVIDER", "ollama"),
+                        ("JOKE_WRITERS", f"{BASE},{TRAINED}"), ("JOKE_WRITER_MODEL", TRAINED)):
+        monkeypatch.setenv(name, value)
+
+
+def test_a_visitor_sees_two_writers_without_waking_ollama(two_writers, monkeypatch):
+    asked = []
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: asked.append(a))
+    assert TestClient(main.app).get("/writers").json() == {"enabled": True, "default": TRAINED, "writers": [
+        {"model": TRAINED, "label": "After training", "installed": True},
+        {"model": BASE, "label": "Before training", "installed": True}]}
+    assert asked == []
+    monkeypatch.setenv("JOKE_WRITERS", BASE)
+    assert TestClient(main.app).get("/writers").json()["enabled"] is False
+
+
+def test_a_visitors_writer_reaches_the_show_and_an_unoffered_one_never_takes_the_stage(two_writers, monkeypatch):
+    chosen = []
+    monkeypatch.setattr(main.writers, "unload_others", lambda writer: [])
+
+    def stack(room, writer, prompt):
+        chosen.append((writer, prompt))
+        return main.BankGenerator(), main.BankOnlySafety(), None, None
+
+    monkeypatch.setattr(main, "make_stack", stack)
+    with connect() as ws:
+        assert "not on offer" in refused(ws, begin(writer="humor-qwen3-B"))
+        assert demo._on_stage is False
+        ws.send_json(begin(writer=BASE, prompt="gen-v4"))
+        played(ws)
+    assert chosen == [(BASE, "gen-v5")]
+
+
+def test_demo_mode_hides_what_would_cost_money_or_record(server, monkeypatch):
+    monkeypatch.setenv("TONIGHT", "1")
+    client = TestClient(main.app)
+    assert client.get("/writers").json()["enabled"] is False
+    assert client.get("/tonight").json() == {"enabled": False}
+    assert client.post("/tonight/check", json={"facts": ["it is raining"]}).json() == {"verdicts": []}
+    assert client.post("/face-check", json={}).status_code == 404
+
+
+@pytest.mark.parametrize("save", [lambda ws, live: main._rate(ws, live, 3), lambda ws, live: main._pause(ws, live, "pause")])
+def test_a_failed_save_names_no_server_path(server, monkeypatch, save):
+    def full(*_, **__):
+        raise OSError(28, "No space left on device", "/data/sessions/a.jsonl")
+    sent = []
+
+    async def send_json(msg):
+        sent.append(msg)
+    monkeypatch.setattr(main, "_rows_of", lambda live: [{"event": "show_end"}])
+    live = types.SimpleNamespace(running=True, pauses=types.SimpleNamespace(paused=False), log=types.SimpleNamespace(write=full),
+                                 clock=types.SimpleNamespace(now=lambda: 1.0))
+    asyncio.run(save(types.SimpleNamespace(send_json=send_json), live))
+    assert [m["type"] for m in sent] == ["error"] and "/data" not in sent[0]["message"]
+
+
+def test_boot_needs_a_long_secret_and_loads_the_voice(server, monkeypatch):
+    loaded = []
+    monkeypatch.setattr(main, "get_tts", lambda: loaded.append(1) or FakeTTS())
+    with TestClient(main.app):
+        assert loaded == [1]
+    with monkeypatch.context() as m:
+        m.setenv("JOKE_WRITERS", "qwen9")
+        with pytest.raises(ValueError, match="qwen9"), TestClient(main.app):
+            pass
+    monkeypatch.setenv("DEMO_SECRET", SECRET[:31])
+    with pytest.raises(RuntimeError, match="DEMO_SECRET"), TestClient(main.app):
+        pass
+
+
+def test_the_seed_export_drops_what_is_personal_and_teaches_the_same(tmp_path):
+    source, out = tmp_path / "source", tmp_path / "out"
+    fact = "Zoë's thesis is due"
+    rows = go(source, Rater([3], [3, 1]), operator="Alice", face={"requested": True, "delegate": "CPU"})
+    log = SessionLog(source)
+    log.path = next(source.iterdir())
+    log.session_id = rows[0]["session"]
+    log.write("face", t=1.0, smile=0.5, squint=0.0, jaw=0.0, present=True)
+    log.write("tonight", facts=[fact], market=None, gists=[], report={})
+    log.write("candidates", bit=0, joke=0, prompt_id="p", prompt=json.dumps({"facts": [fact]}),
+              generator_id="g", items=[])
+    original = log.path.read_bytes()
+
+    assert export(source, out) == 1
+    text = (out / log.path.name).read_text(encoding="utf-8")
+    assert "Alice" not in text and "thesis" not in text
+    copy = read_session(out / log.path.name)
+    assert "face" not in copy[0] and not {"face", "candidates"} & {r["event"] for r in copy}
+    assert log.path.read_bytes() == original
+    with pytest.raises(SystemExit):
+        export(source, source)

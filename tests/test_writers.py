@@ -22,8 +22,7 @@ from app.tts import to_wav  # noqa: E402
 
 main = importlib.import_module("app.main")
 ENV = ("JOKE_SOURCE", "GENERATOR", "JOKE_WRITER_PROVIDER", "JOKE_WRITER_MODEL", "OLLAMA_URL", "LLM_MODEL",
-       "SAFETY_CHECK_PROVIDER", "SAFETY_CHECK_MODEL", "GEMINI_BASE_URL",
-       "OLLAMA_API_KEY")
+       "SAFETY_CHECK_PROVIDER", "SAFETY_CHECK_MODEL", "GEMINI_BASE_URL", "JOKE_WRITERS", "OLLAMA_API_KEY")
 B, A, C = "humor-qwen3-B", "qwen3:4b-instruct", "humor-qwen3-C"
 S, S2, S2E1, S2E4 = "humor-qwen3-S", "humor-qwen3-S2", "humor-qwen3-S2e1", "humor-qwen3-S2e4"
 S2E1D2 = "humor-qwen3-S2e1D2"
@@ -60,6 +59,23 @@ def test_resolve_takes_none_a_choice_and_refuses_the_rest(env):
     assert [writers.resolve(m) for m, _ in writers.CHOICES] == [B, S2E1D2, S2, S2E4, A, C, S, S2E1]
     with pytest.raises(ValueError, match="unknown writer"):
         writers.resolve("bonsai-2:4b")
+
+
+def test_joke_writers_narrows_the_list_in_the_users_order(local):
+    local.setenv("JOKE_WRITERS", f" {A}, {S2E1D2},")
+    local.setenv("JOKE_WRITER_MODEL", B)  # not offered, so the first offered is the default
+    assert writers.default() == S2E1D2
+    assert [w["model"] for w in writers.listing(lambda url: {"models": []})["writers"]] == [S2E1D2, A]
+    local.setenv("JOKE_WRITER_MODEL", A)
+    assert writers.default() == writers.resolve(None) == A
+    with pytest.raises(ValueError, match="unknown writer"):
+        writers.resolve(B)
+    posts = []
+    writers.unload_others(A, http=lambda url: {"models": [{"name": B}]}, post=lambda url, body: posts.append(body))
+    assert posts == [{"model": B, "keep_alive": 0}]  # not offered, still freed
+    local.setenv("JOKE_WRITERS", f"{A},qwen9")
+    with pytest.raises(ValueError, match=f"qwen9.*{B}"):
+        writers.default()
 
 
 def test_enabled_needs_the_llm_source_and_a_local_writer(env):

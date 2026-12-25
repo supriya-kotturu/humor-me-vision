@@ -8,6 +8,8 @@ Standalone tools that aren't part of the pipeline or the server.
 | `latency_probe.py` | `backend/.venv` | Measures LLM time-to-first-token and total time against `backend/.env` |
 | `deploy_probe.py` | `backend/.venv` | Step 0 numbers for the deploy: writer cold start and time per bit, Kokoro render speed and RAM |
 | `inspect_events.py` | root `.venv` | Eyeball checks on pipeline output: text before each laugh, act-out markers, set list. Prints transcript text locally; don't commit or share its output. |
+| `export_seed.py` | `backend/.venv` | Copies session logs into the public demo's director seed, without face rows, operator names, recordings, typed facts, prompts or unplayed jokes, and checks the director learns the same: `export_seed.py OUT_DIR [--source data/sessions]`. Joke text stays; don't commit the output. |
+| `demo_token.py` | `backend/.venv` | Makes a token for the public demo, signed with `DEMO_SECRET` from the environment: `demo_token.py prof-1 [--days 7 \| --never] [--url https://...]`. Labels show in server logs, so don't use a person's name. |
 
 ## pdf_to_md.py
 

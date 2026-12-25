@@ -11,6 +11,7 @@ mention a body or looks is the robot's own ("my weight in the database"), becaus
 """
 import functools
 import json
+import os
 import pathlib
 import re
 from typing import NamedTuple
@@ -19,7 +20,8 @@ from app import llm
 
 BLOCKLIST_FILE = pathlib.Path(__file__).with_name("blocklist.txt")
 # The real slur list. Gitignored and supplied by the user; never committed.
-BLOCKLIST_LOCAL = pathlib.Path(__file__).with_name("blocklist.local.txt")
+# BLOCKLIST_LOCAL moves it, for a host where private files live on a volume.
+BLOCKLIST_LOCAL = pathlib.Path(os.environ.get("BLOCKLIST_LOCAL") or pathlib.Path(__file__).with_name("blocklist.local.txt"))
 BATCH_SIZE = 15
 # Only these ages get the standard rules; anything else is treated as teens, so a typo can't loosen the filter.
 STANDARD_AGES = frozenset({"young_adults", "mixed"})
