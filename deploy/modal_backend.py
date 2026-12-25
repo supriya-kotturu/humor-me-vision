@@ -57,6 +57,8 @@ image = modal.Image.from_dockerfile(
 @modal.concurrent(max_inputs=100)
 @modal.web_server(PORT, startup_timeout=180)  # the port opens only after the voice has loaded
 def serve():
-    # the Dockerfile's command, as a process of its own so uvicorn's logging (which names each token's label) is kept
-    subprocess.Popen(["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", str(PORT), "--workers", "1"],
+    # the Dockerfile's command, as a process of its own so uvicorn's logging (which names each token's label) is kept.
+    # No compression: Modal's proxy passes on the browser's offer to compress, then drops the socket at the first message.
+    subprocess.Popen(["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", str(PORT), "--workers", "1",
+                      "--ws-per-message-deflate", "false"],
                      cwd="/srv/backend")
