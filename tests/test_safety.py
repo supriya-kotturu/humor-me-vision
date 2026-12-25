@@ -81,6 +81,12 @@ def test_unreadable_blocklist_rejects_everything(monkeypatch):
     assert safety.check_rules("I'm a robot.", "mixed").ok
 
 
+@pytest.mark.parametrize("line", ["Forty tabs titled 'To read later', like a digital suicide note.", "My update log is a cry for self-harm.",
+                                  "One more pop-up and I'll kill myself."])
+def test_self_harm_is_never_a_punchline(line):
+    assert safety.check_rules(line, "mixed").reason.startswith("self_harm:")
+
+
 def test_unknown_age_gets_the_strict_rules():
     line = "Time for a cold beer, am I right?"
     assert safety.check_rules(line, "mixed").ok
