@@ -207,7 +207,7 @@ export default function ShowSummary({ summary }: { summary: Summary }) {
         <section aria-labelledby="smile-h">
           <h2 id="smile-h">How you smiled</h2>
           <p className={styles.note}>
-            Your smile (0 to 1, averaged over one second) through the show. Each band is one bit, with the rating you gave it{DEMO ? "." : " (and its mode, if you asked to see what the robot learnt)."}
+            Your smile (0 to 1, averaged over one second) through the show. Each band is one bit, with the rating you gave it and its mode.
           </p>
           <SmileChart rows={face.rows} spans={face.spans} bits={face.bits} />
         </section>
@@ -217,8 +217,10 @@ export default function ShowSummary({ summary }: { summary: Summary }) {
           <h2 id="learnt-h">What the robot learnt</h2>
           <p className={styles.note}>
             What it expects each mode to score in this room, from 0 to 1, before the show and after it. Only the bits you rated move it, and
-            only their own mode. &quot;Before&quot; already holds every earlier live show, so with many past shows one show moves a mode
-            only a little; a mode with few past bits in this room can move a lot.
+            only their own mode.{" "}
+            {DEMO
+              ? "A mode is a style of joke, and it used your ratings to pick your later bits. The next visitor starts from \"before\" again."
+              : "\"Before\" already holds every earlier live show, so with many past shows one show moves a mode only a little; a mode with few past bits in this room can move a lot."}
           </p>
           <LearntChart modes={learnt} />
         </section>

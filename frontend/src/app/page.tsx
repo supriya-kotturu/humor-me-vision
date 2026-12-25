@@ -351,9 +351,8 @@ export default function Home() {
         </p>
       )}
 
-      {/* After the show rating, not before: the smile chart could otherwise colour how the show is rated. The demo leaves out
-          "what the robot learnt", since a visitor's ratings teach it nothing. */}
-      {state === "done" && !ratingUp && summary && <ShowSummary summary={DEMO ? { ...summary, learnt: null } : summary} />}
+      {/* After the show rating, not before: the smile chart could otherwise colour how the show is rated. */}
+      {state === "done" && !ratingUp && summary && <ShowSummary summary={summary} />}
 
       {busy ? (
         <section className={styles.panel} aria-label="Reactions">
