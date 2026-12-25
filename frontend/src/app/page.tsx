@@ -22,6 +22,9 @@ const VENUES: [string, string][] = [["bar", "Bar"], ["company_event", "Work even
 const ENERGIES: [string, string][] = [["low", "Quiet"], ["normal", "Normal"], ["high", "Lively"]];
 const AGES: [string, string][] = [["teens", "Teens"], ["young_adults", "Young adults"], ["mixed", "Mixed ages"]];
 
+// A bit takes about a minute (median 8.1 min for 8 bits over 32 laptop shows).
+const LENGTHS: [number, string][] = [[3, "3 bits, 3 min"], [5, "5 bits, 5 min"], [8, "8 bits, 8 min"]];
+
 const PRESET_CHOICES: [Preset, string][] = [["classic", "Classic"], ["face", "Face reward"]];
 
 const label = (options: [string, string][], value: string) => options.find(([v]) => v === value)?.[1] ?? value;
@@ -59,6 +62,7 @@ export default function Home() {
     operator: "",
     room: "sim",
     consent: false,
+    bits: 8,
     faceDelegate: "CPU",
     ...PRESETS[DEFAULT_PRESET],
     debug: false,
@@ -181,6 +185,17 @@ export default function Home() {
       {choice("venue", "Where", VENUES)}
       {choice("energy", "Mood", ENERGIES)}
       {choice("age", "Ages", AGES)}
+      <fieldset className={styles.choice}>
+        <legend>Length</legend>
+        <div className={styles.chips}>
+          {LENGTHS.map(([value, shown]) => (
+            <label key={value} className={setup.bits === value ? styles.chipOn : styles.chip}>
+              <input type="radio" name="bits" checked={setup.bits === value} onChange={() => set({ bits: value })} />
+              {shown}
+            </label>
+          ))}
+        </div>
+      </fieldset>
     </>
   );
   const startLabel = state === "done" ? "Start another show" : "Start the show";
@@ -203,7 +218,7 @@ export default function Home() {
           <h1>humor-me</h1>
           <p>
             {DEMO
-              ? "A robot comedian performs eight short bits, about eight minutes. Turn your sound on and turn off silent mode, then rate each bit with a tap or a key. We save your ratings and what you pick or type. We never use your microphone, and your camera only if you turn it on."
+              ? "A robot comedian performs a few short bits. Turn your sound on and turn off silent mode, then rate each bit with a tap or a key. We save your ratings and what you pick or type. We never use your microphone, and your camera only if you turn it on."
               : "A robot comedian that listens to the room. Pick a few settings, press Start, and it performs."}
           </p>
         </header>
@@ -548,7 +563,7 @@ export default function Home() {
               (unmeasured which is better: the GPU is full with the writer, the CPU with speech)
             </label>
             <WriterPicker onChange={(choice) => set(choice)} />
-            <TonightPanel onChange={(tonight) => set({ tonight })} />
+            <TonightPanel bits={setup.bits} onChange={(tonight) => set({ tonight })} />
           </details>
 
           <button type="submit" className={styles.go} disabled={!setup.operator.trim()}>
@@ -595,7 +610,7 @@ export default function Home() {
               <WriterPicker onChange={(choice) => set(choice)} onList={setWriters}>
                 {/* A fixed height, so Start stays put when the news arrives. */}
                 <div className={styles.news}>
-                  <TonightPanel token={setup.code} onChange={(tonight) => set({ tonight })} />
+                  <TonightPanel bits={setup.bits} token={setup.code} onChange={(tonight) => set({ tonight })} />
                 </div>
               </WriterPicker>
               <label className={styles.consent}>

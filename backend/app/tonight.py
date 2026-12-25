@@ -558,6 +558,7 @@ class TonightContext:
         self.market = market
         self.gists = list(gists)
         self.report = dict(report or {})
+        self.headline_bits: frozenset | None = None  # None: the fixed rule the experiments ran (HEADLINE_EVERY)
         self._spent: list[str] = []
         self._used: dict[int, str] = {}  # bit -> the gist its played thread was written from
 
@@ -571,9 +572,15 @@ class TonightContext:
     def background(self) -> dict | None:
         return {"facts": self.facts, "market": self.market} if (self.facts or self.market) else None
 
+    def spread(self, n_bits: int) -> None:
+        """Give every approved gist its own bit, evenly spaced: 2 gists in 8 bits land on bits 2 and 6, 3 in 3 on all."""
+        n = min(len(self.gists), n_bits)
+        self.headline_bits = frozenset((2 * i + 1) * n_bits // (2 * n) for i in range(n))
+
     def draw(self, bit: int) -> str | None:
         """The next unused approved gist for a headline bit, else None. A pure function of what has been played."""
-        if bit % HEADLINE_EVERY != HEADLINE_REMAINDER:
+        takes = bit % HEADLINE_EVERY == HEADLINE_REMAINDER if self.headline_bits is None else bit in self.headline_bits
+        if not takes:
             return None
         return next((g for g in self.gists if g not in self._spent), None)
 
@@ -589,6 +596,7 @@ class TonightContext:
         """The `tonight` log row: what was approved and where it came from (invariant 6)."""
         return {"facts": self.facts, "market": self.market, "gists": self.gists, "allowed_names": self.allowed_names,
                 "allowed_people": self.allowed_people,
+                **({} if self.headline_bits is None else {"headline_bits": sorted(self.headline_bits)}),
                 **({"people_prompt": safety.PEOPLE_PROMPT_ID, "people_writer": PEOPLE_SUFFIX.lstrip("+")} if self.allowed_people else {}),
                 "report": {**self.report, "approved": len(self.gists)}}
 

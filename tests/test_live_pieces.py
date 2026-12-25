@@ -24,7 +24,7 @@ def test_valid_messages_parse():
     assert parse(frame({"type": "played"})) == {"type": "played"}
     assert parse(frame({"type": "reaction", "bit": 1, "joke": 2, "key": "Space"}))["key"] == "Space"
     start = parse(frame({"type": "start", "context": CTX, "room": "live", "operator": "me", "extra": 1}))
-    assert start == {"type": "start", "context": CTX, "room": "live", "operator": "me", "audience": "self", "consent": False,
+    assert start == {"type": "start", "context": CTX, "room": "live", "operator": "me", "audience": "self", "bits": 8, "consent": False,
                      "rate_lines": True, "smile_readout": False, "show_learnt": False, "face": {"requested": False, "delegate": None}}
 
 
@@ -36,6 +36,7 @@ def test_valid_messages_parse():
     {"type": "start", "context": CTX, "room": "stage", "operator": "me"},
     {"type": "start", "context": CTX, "room": "sim", "operator": " "},
     {"type": "start", "room": "sim", "operator": "me"},
+    *({"type": "start", "context": CTX, "room": "sim", "operator": "me", "bits": b} for b in (0, 9, True, "3", None)),
     {"type": "other"}, [], 3,
 ])
 def test_bad_messages_are_rejected(msg):

@@ -7,6 +7,8 @@ from app.log import FACE_GEO, FACE_T_MAX, KEY_LEVELS
 from app.tonight import MAX_FACT_CHARS, MAX_GIST_CHARS, MAX_GISTS, MAX_TONIGHT_FACTS
 from sim.env import AGES, ENERGIES, VENUES
 
+MAX_BITS = 8  # a full show, and the default
+
 
 class ProtocolError(ValueError):
     pass
@@ -196,12 +198,15 @@ def parse(frame: dict) -> dict:
         show_learnt = msg.get("show_learnt", False)
         if not isinstance(show_learnt, bool):
             raise ProtocolError("show_learnt must be true or false")
+        bits = msg.get("bits", MAX_BITS)
+        if not isinstance(bits, int) or isinstance(bits, bool) or not 1 <= bits <= MAX_BITS:
+            raise ProtocolError(f"bits must be an integer from 1 to {MAX_BITS}")
         delegate = msg.get("face_delegate", "CPU")
         if delegate not in ("CPU", "GPU"):
             raise ProtocolError("face_delegate must be 'CPU' or 'GPU'")
         code = msg.get("code")  # demo mode's token. A junk one is dropped, so it is refused as a wrong token
         return {"type": kind, **({"code": code} if isinstance(code, str) else {}), "context": {f: context[f] for f in ("venue", "energy", "age")}, "room": msg["room"],
-                "operator": operator, "audience": audience, "consent": consent, "rate_lines": rate_lines,
+                "operator": operator, "audience": audience, "bits": bits, "consent": consent, "rate_lines": rate_lines,
                 "smile_readout": smile_readout, "show_learnt": show_learnt,
                 "face": {"requested": face, "delegate": delegate if face else None}, **({} if writer is None else {"writer": writer}),
                 **({} if prompt is None else {"prompt": prompt}), **({} if pick is None else {"distinct": pick}),

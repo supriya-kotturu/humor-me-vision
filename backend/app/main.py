@@ -348,6 +348,7 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
         if tonight.enabled() and msg.get("tonight") and (set_tonight := getattr(generator, "set_tonight", None)):
             try:  # D-119: a failed check means no tonight context, never a failed show
                 if ctx := await asyncio.to_thread(tonight_vet, msg["tonight"]):
+                    ctx.spread(msg["bits"])
                     set_tonight(ctx)
                     if hasattr(safety, "allow_caps"):
                         safety.allow_caps = ctx.allow_caps
@@ -381,7 +382,8 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
                                audio=audio, git_sha=sha, config=reaction_config, fallback=fallback,
                                bridge_lines=bridge_lines, cached=pool.bits, cache_info=pool,
                                predict=predict_enabled(), pick_rule=pick_rule, audience=msg["audience"],
-                               rate_lines=msg["rate_lines"], smile_readout=_view_setup(live, msg), show_learnt=msg["show_learnt"], face=_face_setup(live, msg["face"]))
+                               rate_lines=msg["rate_lines"], smile_readout=_view_setup(live, msg), show_learnt=msg["show_learnt"], face=_face_setup(live, msg["face"]),
+                               n_bits=msg["bits"])
         finally:
             live.running = False
         status = "finished"

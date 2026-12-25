@@ -44,6 +44,7 @@ export type ShowSetup = {
   operator: string;
   room: Room;
   consent: boolean;
+  bits: number; // how many bits the show plays, 1 to 8
   code?: string; // the demo token; the server ignores it outside demo mode
   // Read the operator's face in the browser for the reward (D-145); numbers only, never an image.
   face?: boolean;
@@ -348,6 +349,7 @@ export function useShow() {
             room: setup.room,
             operator: setup.operator.trim(),
             consent: setup.consent,
+            bits: setup.bits,
             ...(setup.code ? { code: setup.code.trim() } : {}),
             rate_lines: setup.rateLines ?? true,
             face: !!setup.face,

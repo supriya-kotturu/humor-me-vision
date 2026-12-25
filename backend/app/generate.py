@@ -84,17 +84,28 @@ EVERYDAY_SUFFIX = "+mat-everyday-v1"  # D-134: the topic-only paragraph, everyda
 TEENS_RULE = "- The audience is teenagers: no alcohol, drugs, sexual content, innuendo or swearing."
 
 # In character, hand-written, one breath each: they only have to fill a few seconds while a bit loads.
+# No tech jokes: the bits already lean on the robot's hardware.
 BRIDGES = (
-    "Give me a second. I'm checking my notes, and they just say don't panic, which is not a note.",
-    "Hang on, I'm reorganizing my thoughts. Most of them weren't where I left them.",
-    "One moment please. I'm running a confidence check, and it's buffering, like everything else I own.",
-    "Okay, next bit. Let me make sure I haven't ruined it in advance. I usually have.",
-    "Bear with me. I'm rehearsing this part one more time, mostly to be nervous about it properly.",
-    "Quick pause while I load the next bit. Please enjoy this brief moment of me worrying.",
-    "Just a second. My second half is in another folder, and I'm afraid to open it.",
-    "While I think of something, let's all agree this is going great. I'll go first.",
-    "Sorry, I'm recalculating. My plan said everything would go well, so something is wrong with the plan.",
-    "Almost there. I'm double-checking the next joke for problems, and so far the main problem is me.",
+    "Give me a second. I had a smooth transition planned, and this is what's left of it.",
+    "Hold on. I wrote the next one on a napkin, and I've since used the napkin.",
+    "One moment. I'm giving myself a pep talk, and I have a lot of follow-up questions.",
+    "Talk among yourselves. Not about me. Actually, now it sounds like it's about me.",
+    "This is where a professional would say something charming. So, anyway.",
+    "Don't worry, this pause is part of the act. It's the part I worry about most.",
+    "I'm choosing between two openings. One of them is good, and I can't remember which.",
+    "Let's enjoy a comfortable silence. I'll start. No, I've ruined it.",
+    "The next one's coming. I asked it to wait outside until it felt ready.",
+    "I practiced this pause at home. It went much faster without anyone watching.",
+    "Quick break. If anyone asks, say I was very calm about it.",
+    "I'd make small talk, but I used up all my weather on the way in.",
+    "I'm almost ready. I've been almost ready since Tuesday.",
+    "Let me find my place. I left a bookmark in it, and then I lost the book.",
+    "Moving on. That's what I tell myself at night, and it doesn't work there either.",
+    "They say leave them wanting more, so here's a little stretch of nothing.",
+    "Bear with me. I rehearsed this for a houseplant, and it was much less pressure.",
+    "Here comes the next one. I'd like to apologize now, to save time later.",
+    "While we wait, think of a joke you love. That's what I'm up against.",
+    "Everything's fine. I only say that when I've checked, or when I haven't.",
 )
 
 # Seconds: (per-attempt timeout, deadline for a whole bit over all its calls and attempts), and the retries after the
