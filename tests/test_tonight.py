@@ -15,6 +15,7 @@ from app import cache, generate, safety, tonight  # noqa: E402
 from app.director import load_director  # noqa: E402
 from app.live import load_sessions  # noqa: E402
 from app.log import SessionLog, read_session, validate  # noqa: E402
+from app import protocol  # noqa: E402
 from app.protocol import ProtocolError, parse  # noqa: E402
 from app.rooms import RealClock, SimRoom  # noqa: E402
 from app.show import UniformSelector, run_show  # noqa: E402
@@ -314,6 +315,19 @@ def test_the_cache_folder_is_ignored_by_git():
 def test_only_bits_2_and_6_draw_a_headline():
     ctx = tonight.TonightContext([], None, ["a", "b", "c"])
     assert [ctx.draw(b) for b in range(8)] == [None, None, "a", None, None, None, "a", None]
+
+
+@pytest.mark.parametrize("gists, n_bits, want", [
+    ("ab", 8, [2, 6]), ("abc", 3, [0, 1, 2]), ("a", 3, [1]), ("abcde", 3, [0, 1, 2]), ("", 3, []), ("abcdefgh", 8, list(range(8)))])
+def test_in_a_show_every_picked_headline_gets_its_own_bit(gists, n_bits, want):
+    ctx = tonight.TonightContext([], "market", list(gists))
+    ctx.spread(n_bits)
+    got = []
+    for bit in range(n_bits):
+        got.append(ctx.draw(bit))
+        ctx.played(bit)
+    assert [b for b, g in enumerate(got) if g] == want == ctx.summary()["headline_bits"]
+    assert [g for g in got if g] == list(gists)[:n_bits]
 
 
 def test_a_headline_is_spent_only_when_played_and_only_once_per_bit():
@@ -745,7 +759,8 @@ def test_the_log_row_says_what_went_wrong_with_the_fetch():
 
 def test_the_panel_limits_mirror_the_servers():
     panel = (pathlib.Path(__file__).resolve().parents[1] / "frontend" / "src" / "app" / "TonightPanel.tsx").read_text(encoding="utf-8")
-    assert f"const MAX_FACTS = {tonight.MAX_TONIGHT_FACTS};" in panel and f"const MAX_GISTS = {tonight.MAX_GISTS};" in panel
+    assert f"const MAX_FACTS = {tonight.MAX_TONIGHT_FACTS};" in panel
+    assert protocol.MAX_BITS <= tonight.MAX_GISTS  # the panel lets the operator pick one headline a bit
     assert f"maxLength={{{tonight.MAX_FACT_CHARS}}}" in panel
 
 

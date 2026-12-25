@@ -112,6 +112,23 @@ def test_the_slot_is_free_after_a_show_that_finished_or_failed(server, monkeypat
         played(ws)
 
 
+def test_a_visitor_picks_how_many_bits_are_played_and_each_headline_gets_one(server, monkeypatch):
+    class Generator(main.BankGenerator):
+        def set_tonight(self, ctx):
+            given.append(ctx)
+
+    given, ctx = [], tonight.TonightContext([], None, ["a", "b", "c"])
+    monkeypatch.setattr(main, "tonight_vet", lambda approved: ctx)
+    monkeypatch.setattr(main.tonight, "enabled", lambda: True)
+    monkeypatch.setattr(main, "make_stack", lambda *_: (Generator(), main.BankOnlySafety(), None, None))
+    with connect() as ws:
+        ws.send_json(begin(bits=3, tonight={"facts": [], "market": None, "gists": ["a", "b", "c"]}))
+        played(ws)
+    assert given == [ctx] and ctx.headline_bits == {0, 1, 2}
+    (path,) = server[1].iterdir()
+    assert sum(r["event"] == "bit_end" for r in read_session(path)) == 3
+
+
 def test_a_dead_safety_check_refuses_the_show_instead_of_playing_only_stock_jokes(server, monkeypatch):
     def rejected(*args, **kwargs):
         raise llm.LLMError("http 401", 401)

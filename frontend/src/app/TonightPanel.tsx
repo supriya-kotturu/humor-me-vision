@@ -5,8 +5,6 @@ import { API, DEMO } from "./config";
 import styles from "./page.module.css";
 
 const MAX_FACTS = 1; // mirrors MAX_TONIGHT_FACTS in backend/app/tonight.py
-// mirrors MAX_GISTS: the server refuses a start message with more, and the fetch can offer up to 40
-const MAX_GISTS = 10;
 const TOKEN_SHAPE = /^[a-z0-9-]{1,32}\.\d{1,12}\.[0-9a-f]{64}$/; // mirrors TOKEN in backend/app/demo.py
 
 type Fetched = { enabled: boolean; market?: { line: string } | null; gists?: string[]; people?: Record<string, string[]>; errors?: string[] };
@@ -16,9 +14,10 @@ export type Approved = { facts: string[]; market: string | null; gists: string[]
 // unchecked (D-148): ticked by default, the market line went into every bit and the writer kept using it.
 // Renders nothing when the backend has TONIGHT off or cannot be reached, so the show starts as it always did.
 // In the demo the news is for token holders, so it waits for a whole token rather than asking on every keystroke.
-type Props = { onChange: (approved: Approved | undefined) => void; token?: string };
+// Each picked headline gets a bit of its own, so `bits` is also the most that can be picked.
+type Props = { bits: number; onChange: (approved: Approved | undefined) => void; token?: string };
 
-export default function TonightPanel({ onChange, token = "" }: Props) {
+export default function TonightPanel({ bits, onChange, token = "" }: Props) {
   // "" outside the demo (load at once, no header); null while the demo's token is incomplete.
   const key = !DEMO ? "" : TOKEN_SHAPE.test(token.trim()) ? token.trim() : null;
   const [data, setData] = useState<Fetched | null>(null);
@@ -53,9 +52,9 @@ export default function TonightPanel({ onChange, token = "" }: Props) {
     if (!data?.enabled) return;
     const facts = fact.trim() ? [fact.trim()].slice(0, MAX_FACTS) : [];
     const market = useMarket && data.market ? data.market.line : null;
-    const gists = (data.gists ?? []).filter((g) => picked.has(g));
+    const gists = (data.gists ?? []).filter((g) => picked.has(g)).slice(0, bits);
     report.current(facts.length || market || gists.length ? { facts, market, gists } : undefined);
-  }, [data, useMarket, picked, fact]);
+  }, [data, useMarket, picked, fact, bits]);
 
   const check = () => {
     if (!fact.trim()) return;
@@ -80,7 +79,7 @@ export default function TonightPanel({ onChange, token = "" }: Props) {
     setPicked((s) => {
       const next = new Set(s);
       if (next.has(g)) next.delete(g);
-      else if (next.size < MAX_GISTS) next.add(g);
+      else if (next.size < bits) next.add(g);
       return next;
     });
 
@@ -95,12 +94,17 @@ export default function TonightPanel({ onChange, token = "" }: Props) {
       ) : (
         <span>No stock market news today.</span>
       )}
+      {!!data.gists?.length && (
+        <span role="status">
+          Each headline gets its own bit: {Math.min(picked.size, bits)} of {bits} bits use the news.
+        </span>
+      )}
       {(data.gists ?? []).map((g) => (
         <label key={g}>
           <input
             type="checkbox"
             checked={picked.has(g)}
-            disabled={!picked.has(g) && picked.size >= MAX_GISTS}
+            disabled={!picked.has(g) && picked.size >= bits}
             onChange={() => toggle(g)}
           />
           {g}
@@ -129,7 +133,6 @@ export default function TonightPanel({ onChange, token = "" }: Props) {
         </button>
       </div>
       {verdict && <span role="status">{verdict}</span>}
-      {(data.gists?.length ?? 0) > MAX_GISTS && <span>Tick up to {MAX_GISTS}.</span>}
       {!DEMO && (
         <button type="button" className={styles.start} onClick={() => load(true)} disabled={loading}>
           {loading ? "Loading…" : "Refresh news"}
