@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RATING_WAIT_MS, ratingAfterWait, ratingOnSaved, type ReactionKey, type RatingState, type Room } from "./reactionKeys";
+import { DEMO, WS_URL } from "./config";
 import { startRecorder } from "./recorder";
 import { median, readoutText, summarizeBit } from "./smileReadout";
 import { parseEnd, ratedBits, type EndBit, type EndSummary, type FaceSample, type Span } from "./endCharts";
@@ -9,7 +10,6 @@ import { startFaceCapture, type FaceDelegate, type FaceHandle, type FaceStats } 
 import type { FaceRow } from "./faceWindow";
 import { faceLost, presenceState, PRESENCE_WINDOW_S, type Presence } from "./monitorBars";
 
-const WS_URL = "ws://localhost:8000/ws";
 const FLASH_MS = 700;
 
 export type ShowState = "idle" | "connecting" | "speaking" | "done" | "error";
@@ -44,6 +44,7 @@ export type ShowSetup = {
   operator: string;
   room: Room;
   consent: boolean;
+  code?: string; // the demo token; the server ignores it outside demo mode
   // Read the operator's face in the browser for the reward (D-145); numbers only, never an image.
   face?: boolean;
   faceDelegate?: FaceDelegate;
@@ -99,6 +100,8 @@ export function useShow() {
   const roomRef = useRef<Room | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stopMicRef = useRef<(() => void) | null>(null);
+  const [soundOff, setSoundOff] = useState(false); // the browser stopped the audio, not the operator's pause
+  const checkSound = useCallback(() => setSoundOff(contextRef.current?.state !== "running" && !pausedRef.current), []);
 
   const micToken = useRef(0);
   const stopFaceRef = useRef<(() => void) | null>(null);
@@ -160,6 +163,46 @@ export function useShow() {
     [],
   );
 
+  // A call, a locked screen or an app switch can suspend the audio. The line then never ends, `played` is never sent and
+  // the server waits for good, so the audio is resumed on return or on any tap. The demo also keeps the screen awake,
+  // since a visitor only watches; the browser drops that lock when the page is hidden.
+  const running = state === "connecting" || state === "speaking";
+  useEffect(() => {
+    const context = contextRef.current;
+    if (!running || !context) return;
+    let lock: WakeLockSentinel | undefined;
+    let over = false;
+    const stayAwake = () => {
+      if (!DEMO) return;
+      navigator.wakeLock?.request("screen").then(
+        (held) => {
+          if (over) void held.release();
+          else lock = held;
+        },
+        () => {}, // refused (low battery, say): the show still works
+      );
+    };
+    const resume = () => {
+      if (!pausedRef.current) void context.resume();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      resume();
+      stayAwake();
+    };
+    stayAwake();
+    context.addEventListener("statechange", checkSound);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pointerdown", resume);
+    return () => {
+      over = true;
+      void lock?.release();
+      context.removeEventListener("statechange", checkSound);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pointerdown", resume);
+    };
+  }, [running, checkSound]);
+
   // Whether the operator could see the lines, and so the smile score, from now on; the log keeps it (invariant 6).
   const sendView = useCallback((lines: boolean) => {
     const socket = socketRef.current;
@@ -183,6 +226,9 @@ export function useShow() {
 
   const start = useCallback(
     (setup: ShowSetup) => {
+      // Without this an iPhone's silent switch mutes Web Audio. Only Safari has it.
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      if (DEMO && session) session.type = "playback";
       // Browsers only allow audio that begins from a click, so the context is created here.
       const context = contextRef.current ?? new AudioContext();
       contextRef.current = context;
@@ -204,6 +250,7 @@ export function useShow() {
       setRating(null);
       setFlash(null);
       setPaused(false);
+      setSoundOff(false);
       pendingPauseRef.current = null;
       smile.current = { bit: null, rows: [], means: [], held: "" };
       faceKept.current = { rows: [], spans: new Map(), keys: new Map() };
@@ -295,6 +342,7 @@ export function useShow() {
             room: setup.room,
             operator: setup.operator.trim(),
             consent: setup.consent,
+            ...(setup.code ? { code: setup.code.trim() } : {}),
             rate_lines: setup.rateLines ?? true,
             face: !!setup.face,
             smile_readout: !!setup.face && !!setup.debug,
@@ -326,7 +374,7 @@ export function useShow() {
         if (failed) return;
         // The server logs a dropped show as aborted; the operator must see that too.
         setEndStatus("aborted");
-        setNotice("Lost the connection to the backend.");
+        setNotice(DEMO ? "Lost the connection to the robot. Please try again." : "Lost the connection to the backend.");
         setState("done");
       };
       socket.onmessage = async (event) => {
@@ -347,6 +395,7 @@ export function useShow() {
             setLyrics((old) => ({ prev: old.current, current: msg.text, next, source, bit, lastBit: bit ?? old.lastBit }));
             setNotice("");
             setState("speaking");
+            checkSound();
           } else if (msg.type === "reaction_window" || msg.type === "bit_window") {
             if (msg.type === "bit_window") {
               const s = smile.current;
@@ -410,6 +459,12 @@ export function useShow() {
             if (msg.reason) setNotice(String(msg.reason));
           } else if (msg.type === "error") {
             setNotice(String(msg.message));
+            if (msg.about === "start") {
+              finished = true; // refused, so no show ran: back to the form, not the "lost connection" path
+              setState("idle");
+              socket.close();
+              return;
+            }
             if (ratingTimer.current) clearTimeout(ratingTimer.current);
             setRating((r) => (r === "saving" || r === "unconfirmed" ? "ask" : r)); // a refused rating can be tried again
             // Only the server's refusal of our own pause or resume (`about: "pause"`) undoes it; any other error
@@ -468,7 +523,7 @@ export function useShow() {
         }
       };
     },
-    [closeWindow, stopMic, stopFace],
+    [closeWindow, stopMic, stopFace, checkSound],
   );
 
   // Pausing freezes playback: the line in progress stops mid-word, and the server waits for its `played` without a
@@ -520,6 +575,6 @@ export function useShow() {
   return {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
     paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary, sendView,
-    monitor, faceView, landmarks, setMonitorOn, presence, faceMissing,
+    monitor, faceView, landmarks, setMonitorOn, presence, faceMissing, soundOff,
   };
 }
