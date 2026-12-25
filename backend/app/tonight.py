@@ -15,6 +15,7 @@ import io
 import json
 import os
 import pathlib
+import random
 import re
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -572,10 +573,9 @@ class TonightContext:
     def background(self) -> dict | None:
         return {"facts": self.facts, "market": self.market} if (self.facts or self.market) else None
 
-    def spread(self, n_bits: int) -> None:
-        """Give every approved gist its own bit, evenly spaced: 2 gists in 8 bits land on bits 2 and 6, 3 in 3 on all."""
-        n = min(len(self.gists), n_bits)
-        self.headline_bits = frozenset((2 * i + 1) * n_bits // (2 * n) for i in range(n))
+    def spread(self, n_bits: int, rng=random) -> None:
+        """Give every approved gist its own bit, picked at random; the `tonight` row logs which, so the show replays."""
+        self.headline_bits = frozenset(rng.sample(range(n_bits), min(len(self.gists), n_bits)))
 
     def draw(self, bit: int) -> str | None:
         """The next unused approved gist for a headline bit, else None. A pure function of what has been played."""
