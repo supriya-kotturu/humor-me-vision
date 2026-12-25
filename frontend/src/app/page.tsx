@@ -16,6 +16,7 @@ import RoomStrip from "./RoomStrip";
 import WriterPicker, { type Writer } from "./WriterPicker";
 import { DEFAULT_PRESET, FACE_LIMITS, PRESETS, type Preset } from "./setupPresets";
 import { API, DEMO, REQUEST_URL, TRIAL_TOKEN, VIDEO_URL } from "./config";
+import InfoIcon from "./icons/InfoIcon";
 import robot from "./icon.svg";
 import styles from "./page.module.css";
 
@@ -286,11 +287,7 @@ export default function Home() {
           {DEMO && (
             <details className={styles.info}>
               <summary>
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                  <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                  <circle cx="8" cy="4.8" r="1" fill="currentColor" />
-                  <path d="M8 7.4v4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-                </svg>
+                <InfoIcon />
                 What we save
               </summary>
               <ul>
