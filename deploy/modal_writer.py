@@ -9,9 +9,14 @@ From the repo root, once (the weights are not in this repo):
     modal run deploy/modal_writer.py::create
     modal deploy deploy/modal_writer.py
 
-Then create a proxy auth token in the Modal dashboard and set, on the backend:
+Then make an access token (it works only once allowed into the environment) and set, on the backend:
+
+    modal workspace proxy-tokens create --name humor-me-backend
+    modal workspace proxy-tokens allow <token id> main
+
 `OLLAMA_URL=<the deployed URL>/v1` and `OLLAMA_API_KEY=<token id>.<token secret>`.
 """
+import pathlib
 import subprocess
 import time
 
@@ -20,6 +25,9 @@ import modal
 OLLAMA_VERSION = "0.40.25"  # the laptop's, so the writer runs as it was measured
 MODEL = "humor-qwen3-B"
 PORT = 11434
+# Through Modal's proxy an abandoned request is cancelled only after about 2 minutes, so one endless reply (5,000+
+# tokens) held a slot and every bit behind it timed out. Real replies are at most 315 tokens (n=220); 400 take about 9.5 s on a T4.
+MAX_REPLY_TOKENS = 400
 
 app = modal.App("humor-me-writer")
 volume = modal.Volume.from_name("humor-writer-models", create_if_missing=True)
@@ -33,6 +41,9 @@ image = (
         "OLLAMA_CONTEXT_LENGTH": "8192",  # warm_up refuses any other
         "OLLAMA_NUM_PARALLEL": "3",  # a bit is 3 calls at once (D-110)
         "OLLAMA_KEEP_ALIVE": "-1",
+        # Ollama picks its CUDA 13 build, which on a T4 took 73 s to load and stalled 10 to 56 s on some prompts (it looks
+        # like GPU code compiled on first use). With this one the cold start went from 142 s to 28 s or less.
+        "OLLAMA_LLM_LIBRARY": "cuda_v12",
     })
 )
 
@@ -53,8 +64,11 @@ def create():
         if subprocess.run(["ollama", "list"], capture_output=True).returncode == 0:
             break
         time.sleep(1)
+    gguf = pathlib.Path("/models/gguf")
+    capped = (gguf / "Modelfile.B").read_text() + f"\nPARAMETER num_predict {MAX_REPLY_TOKENS}\n"
+    (gguf / "Modelfile").write_text(capped)
     # cwd: Ollama 0.40 resolves the Modelfile's `FROM ./` against the current folder
-    subprocess.run(["ollama", "create", MODEL, "-f", "Modelfile.B"], cwd="/models/gguf", check=True)
+    subprocess.run(["ollama", "create", MODEL, "-f", "Modelfile"], cwd=gguf, check=True)
     server.terminate()
     server.wait()
     volume.commit()
