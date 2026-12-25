@@ -1,26 +1,28 @@
 """The per-show joke writer (D-127): the list, the start message and what main does with it. No network, no Ollama."""
 import importlib
+import io
 import json
 import pathlib
 import sys
+import urllib.request
 
 import numpy as np
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "backend"))
 pytest.importorskip("fastapi")
-pytest.importorskip("httpx")
+httpx = pytest.importorskip("httpx")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import distinct, generate, writers  # noqa: E402
+from app import distinct, generate, llm, writers  # noqa: E402
 from app.protocol import ProtocolError, parse  # noqa: E402
 from app.rooms import ReactionConfig  # noqa: E402
 from app.tts import to_wav  # noqa: E402
 
 main = importlib.import_module("app.main")
 ENV = ("JOKE_SOURCE", "GENERATOR", "JOKE_WRITER_PROVIDER", "JOKE_WRITER_MODEL", "OLLAMA_URL", "LLM_MODEL",
-       "SAFETY_CHECK_PROVIDER", "SAFETY_CHECK_MODEL", "GEMINI_BASE_URL", "JOKE_WRITERS")
+       "SAFETY_CHECK_PROVIDER", "SAFETY_CHECK_MODEL", "GEMINI_BASE_URL", "JOKE_WRITERS", "OLLAMA_API_KEY")
 B, A, C = "humor-qwen3-B", "qwen3:4b-instruct", "humor-qwen3-C"
 S, S2, S2E1, S2E4 = "humor-qwen3-S", "humor-qwen3-S2", "humor-qwen3-S2e1", "humor-qwen3-S2e4"
 S2E1D2 = "humor-qwen3-S2e1D2"
@@ -368,3 +370,28 @@ def test_the_bank_ignores_the_prompt_and_distinct(server, env, monkeypatch):
 def test_the_writers_endpoint_serves_the_listing(local, monkeypatch):
     monkeypatch.setattr(writers, "listing", lambda: {"enabled": True, "default": B, "writers": []})
     assert TestClient(main.app).get("/writers").json() == {"enabled": True, "default": B, "writers": []}
+
+
+# --- a writer behind a proxy ---
+
+
+@pytest.mark.parametrize("key, want", [(None, None), ("id.secret", "Bearer id.secret"), ("id.secret\n", "Bearer id.secret")])
+def test_every_ollama_call_sends_the_key_only_when_set(local, monkeypatch, key, want):
+    if key:
+        local.setenv("OLLAMA_API_KEY", key)
+    sent = []
+
+    def urlopen(request, timeout):
+        sent.append(request.get_header("Authorization"))
+        return io.BytesIO(b"{}")
+
+    def post(url, headers, **kwargs):
+        sent.append(headers.get("Authorization"))
+        return httpx.Response(200, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(httpx, "post", post)
+    generate._ollama_json("http://fake/api/ps")
+    writers._post("http://fake/api/generate", {})
+    assert sent == [want, want]
+    assert llm.from_env(provider="ollama", model=B).api_key == (key or "")
