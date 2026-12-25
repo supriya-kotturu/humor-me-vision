@@ -44,7 +44,8 @@ image = modal.Image.from_dockerfile(
     "SAFETY_CHECK_PROVIDER": "anthropic",
     "SAFETY_CHECK_MODEL": "claude-haiku-5-5",
     "SAFETY_CHECK_THINKING": "off",
-    "TONIGHT": "0",
+    "TONIGHT": "1",
+    "TONIGHT_DIR": "/data/tonight",  # else every cold start pays for the day's news again
     "SESSIONS_DIR": "/data/sessions",  # Modal commits the volume in the background and once more when the container stops
     "DIRECTOR_SEED_DIR": "/data/seed",
     "BLOCKLIST_LOCAL": "/data/blocklist.local.txt",

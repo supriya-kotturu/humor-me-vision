@@ -1,5 +1,6 @@
 """Demo mode: the signed token, one show at a time, what the server overrides, the frozen director, and the seed export."""
 import asyncio
+import datetime
 import json
 import logging
 import pathlib
@@ -17,7 +18,7 @@ pytest.importorskip("httpx")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import demo, safety  # noqa: E402
+from app import demo, safety, tonight  # noqa: E402
 from app.log import SessionLog, read_session  # noqa: E402
 from scripts import demo_token  # noqa: E402
 from scripts.export_seed import export  # noqa: E402
@@ -29,7 +30,7 @@ with pytest.MonkeyPatch.context() as _env:
     _env.setenv("DEMO_SECRET", SECRET)
     TOKEN = demo.make_token("prof-1", 0)
 STOPPED = "The show stopped early. Please try again."
-BASE, TRAINED = "qwen3:4b-instruct", "humor-qwen3-S2e1D2"
+BASE, FUNNIER, TRAINED = "qwen3:4b-instruct", "humor-qwen3-B", "humor-qwen3-S2e1D2"
 
 
 @pytest.fixture
@@ -130,7 +131,7 @@ def test_a_show_that_outlives_the_limit_is_stopped_and_frees_the_slot(server, mo
         played(ws)
 
 
-def test_a_visitors_show_is_3_live_bits_from_the_seed_and_records_nothing_asked_for(server, monkeypatch, caplog):
+def test_a_visitors_show_is_3_live_bits_from_the_seed_and_records_nothing_not_asked_for(server, monkeypatch, caplog):
     seed, logs = server
     before = {p.name: p.read_bytes() for p in seed.iterdir()}
     read, real = [], main.load_sessions
@@ -139,7 +140,7 @@ def test_a_visitors_show_is_3_live_bits_from_the_seed_and_records_nothing_asked_
     monkeypatch.setattr(main, "build_pool", lambda lines, sessions: cached_from.append(sessions) or build(lines, sessions))
     caplog.set_level(logging.DEBUG)
     with connect() as ws:
-        ws.send_json(begin(operator="Alice", consent=True, face=True, face_delegate="GPU"))
+        ws.send_json(begin(operator="Alice", consent=True))
         ws.send_json({"type": "face_status", "state": "failed", "reason": "denied"})
         seen = pump(ws, stop=lambda m: m["type"] == "line")
         ws.send_json({"type": "face", "t": 1.0, "smile": 0.5, "squint": 0, "jaw": 0, "present": True})  # mid-show
@@ -208,30 +209,100 @@ def test_the_script_makes_a_token_the_server_accepts(clock, monkeypatch, capsys)
         demo_token.main(["prof-1"])
 
 
-def test_the_override_drops_the_news_and_the_prompt_settings():
-    out = demo.override({"tonight": {"facts": ["x"]}, "writer": "w", "prompt": "p", "distinct": True})
-    assert (out["tonight"], out["writer"], out["prompt"], out["distinct"]) == (None, "w", None, None)
+def test_face_numbers_are_logged_for_a_visitor_who_turned_smile_tracking_on(server):
+    _, logs = server
+    with connect() as ws:
+        ws.send_json(begin(face=True))
+        seen = pump(ws, stop=lambda m: m["type"] == "line")
+        ws.send_json({"type": "face", "t": 1.0, "smile": 0.5, "squint": 0, "jaw": 0, "present": True})
+        seen += watch(ws)
+    (path,) = logs.iterdir()
+    rows = read_session(path)
+    assert rows[0]["face"]["requested"] is True
+    assert [r["smile"] for r in rows if r["event"] == "face"] == [0.5]
+
+
+def test_the_override_keeps_the_visitors_show_options_and_forces_the_rest():
+    chosen = {"tonight": {"facts": ["x"]}, "prompt": "gen-v6", "distinct": True, "face": {"requested": True, "delegate": "CPU"}}
+    out = demo.override({**chosen, "room": "sim", "consent": True, "operator": "Alice"})
+    assert out == {**chosen, "room": "live", "consent": False, "operator": "visitor"}
+
+
+@pytest.fixture
+def news(server, monkeypatch, tmp_path):
+    """The news panel switched on, with its cache in a tmp folder and no way to the network."""
+    monkeypatch.setenv("TONIGHT", "1")
+    monkeypatch.setattr(tonight, "DATA", tmp_path / "tonight")
+    built = []
+    monkeypatch.setattr(main, "tonight_clients", lambda: built.append("client") or (None, None))
+    monkeypatch.setattr(tonight, "http_get", lambda url: built.append(url))
+    return built
+
+
+def ask_news(token, fact="it is raining"):
+    client, headers = TestClient(main.app), {} if token is None else {"X-Demo-Token": token}
+    return (client.get("/tonight?refresh=true", headers=headers).json(),
+            client.post("/tonight/check", json={"facts": [fact]}, headers=headers).json())
+
+
+def cache_today(errors):
+    path = tonight.cache_path(datetime.date.today().isoformat())
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"date": "d", "market": None, "gists": ["a gist"], "report": {}, "errors": errors}),
+                    encoding="utf-8")
+
+
+def test_news_needs_a_token_before_anything_is_spent(news, monkeypatch):
+    cache_today([])
+    for token in (None, "nope", demo.make_token("prof-1", 1)):
+        assert ask_news(token) == ({"enabled": False}, {"verdicts": []})
+    assert news == []
+
+
+def test_a_visitor_cannot_refetch_the_news_or_read_why_it_failed(news, caplog):
+    cache_today(["market: URLError: http://internal/path"])
+    listing, _ = ask_news(TOKEN)
+    assert listing["gists"] == ["a gist"] and listing["errors"] == [main.NEWS_FAILED]
+    assert news == ["client"] and "http://internal/path" in caplog.text  # the client is the typed-line check's
+
+
+def test_a_visitor_is_not_shown_the_exception_behind_a_failure(news, monkeypatch):
+    class Down:
+        def chat(self, *args, **kwargs):
+            raise RuntimeError("http://internal/path")
+
+    def no_key():
+        raise RuntimeError("/data/secret")
+
+    monkeypatch.setattr(main, "tonight_build", no_key)
+    monkeypatch.setattr(main, "tonight_clients", lambda: (Down(), Down()))
+    listing, checked = ask_news(TOKEN, "the hall is full of chairs")
+    assert listing["errors"] == [main.NEWS_FAILED]
+    assert checked["verdicts"] == [{"text": "the hall is full of chairs", "ok": False,
+                                    "reason": "the safety check is not available"}]
 
 
 @pytest.fixture
 def two_writers(server, monkeypatch):
     for name, value in (("JOKE_SOURCE", "llm"), ("JOKE_WRITER_PROVIDER", "ollama"),
-                        ("JOKE_WRITERS", f"{BASE},{TRAINED}"), ("JOKE_WRITER_MODEL", TRAINED)):
+                        ("JOKE_WRITERS", f"{BASE},{FUNNIER},{TRAINED}"), ("JOKE_WRITER_MODEL", FUNNIER)):
         monkeypatch.setenv(name, value)
 
 
-def test_a_visitor_sees_two_writers_without_waking_ollama(two_writers, monkeypatch):
+def test_a_visitor_sees_the_writers_and_styles_without_waking_ollama(two_writers, monkeypatch):
     asked = []
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: asked.append(a))
-    assert TestClient(main.app).get("/writers").json() == {"enabled": True, "default": TRAINED, "writers": [
-        {"model": TRAINED, "label": "After training", "installed": True},
+    got = TestClient(main.app).get("/writers").json()
+    assert got == {"enabled": True, "default": FUNNIER, **main.writers.prompt_fields(), "writers": [
+        {"model": FUNNIER, "label": "Trained to be funnier", "installed": True},
+        {"model": TRAINED, "label": "Trained on everyday topics", "installed": True},
         {"model": BASE, "label": "Before training", "installed": True}]}
-    assert asked == []
+    assert asked == [] and got["prompts"] and {"default_prompt", "distinct_default"} <= got.keys()
     monkeypatch.setenv("JOKE_WRITERS", BASE)
     assert TestClient(main.app).get("/writers").json()["enabled"] is False
 
 
-def test_a_visitors_writer_reaches_the_show_and_an_unoffered_one_never_takes_the_stage(two_writers, monkeypatch):
+def test_a_visitors_choices_reach_the_show_and_an_unoffered_one_never_takes_the_stage(two_writers, monkeypatch):
     chosen = []
     monkeypatch.setattr(main.writers, "unload_others", lambda writer: [])
 
@@ -241,11 +312,12 @@ def test_a_visitors_writer_reaches_the_show_and_an_unoffered_one_never_takes_the
 
     monkeypatch.setattr(main, "make_stack", stack)
     with connect() as ws:
-        assert "not on offer" in refused(ws, begin(writer="humor-qwen3-B"))
+        for junk in ({"writer": "humor-qwen3-C"}, {"prompt": "gen-v9"}):
+            assert "not on offer" in refused(ws, begin(**junk))
         assert demo._on_stage is False
         ws.send_json(begin(writer=BASE, prompt="gen-v4"))
         played(ws)
-    assert chosen == [(BASE, "gen-v5")]
+    assert chosen == [(BASE, "gen-v4")]
 
 
 def test_demo_mode_hides_what_would_cost_money_or_record(server, monkeypatch):
