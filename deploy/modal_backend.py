@@ -43,7 +43,6 @@ image = modal.Image.from_dockerfile(
     "SAFETY_CHECK_MODEL": "claude-haiku-5-5",
     "SAFETY_CHECK_THINKING": "off",
     "TONIGHT": "0",
-    "BRIDGE_SKIP_HEARD": "0",  # each visitor is a new audience
     "SESSIONS_DIR": "/data/sessions",  # Modal commits the volume in the background and once more when the container stops
     "DIRECTOR_SEED_DIR": "/data/seed",
     "BLOCKLIST_LOCAL": "/data/blocklist.local.txt",

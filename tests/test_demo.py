@@ -133,6 +133,8 @@ def test_a_visitors_show_is_3_live_bits_from_the_seed_and_records_nothing_asked_
     before = {p.name: p.read_bytes() for p in seed.iterdir()}
     read, real = [], main.load_sessions
     monkeypatch.setattr(main, "load_sessions", lambda d: read.append(d) or real(d))
+    cached_from, build = [], main.build_pool
+    monkeypatch.setattr(main, "build_pool", lambda lines, sessions: cached_from.append(sessions) or build(lines, sessions))
     caplog.set_level(logging.DEBUG)
     with connect() as ws:
         ws.send_json(begin(operator="Alice", consent=True, face=True, face_delegate="GPU"))
@@ -147,6 +149,7 @@ def test_a_visitors_show_is_3_live_bits_from_the_seed_and_records_nothing_asked_
     assert rows[0]["face"] == {"requested": False, "delegate": None}
     assert not {"face", "face_status"} & {r["event"] for r in rows}
     assert sum(r["event"] == "bit_end" for r in rows) == 3
+    assert cached_from == [[]]  # no joke from an earlier show is played to a visitor
     assert read == [seed] and {p.name: p.read_bytes() for p in seed.iterdir()} == before
     for private in (TOKEN.rsplit(".", 1)[1], SECRET):  # the signature is in every form of the token
         assert private not in caplog.text and private not in path.read_text(encoding="utf-8")

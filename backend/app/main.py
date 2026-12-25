@@ -34,7 +34,7 @@ async def lifespan(_: FastAPI):
     demo.require_secret()
     if demo.enabled():
         writers.offered()  # a typo in JOKE_WRITERS stops the boot, not a visitor's show
-    if demo.enabled():  # load the voice now, or the first visitor waits for it
+        # load the voice now, or the first visitor waits for it
         await asyncio.to_thread(lambda: get_tts().synthesize("Ready."))
     yield
 
@@ -327,7 +327,8 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
                     log.warning("tonight context dropped: nothing the operator approved survived the check at start")
             except Exception:  # noqa: BLE001
                 log.warning("tonight context dropped: the check failed", exc_info=True)
-        pool = await asyncio.to_thread(build_pool, bridge_lines, sessions)
+        # no cached jokes for a visitor: they come from other writers, and the demo compares two
+        pool = await asyncio.to_thread(build_pool, bridge_lines, [] if demo.enabled() else sessions)
         warm_s = await asyncio.to_thread(warm_up, generator)
         if warm_s is not None:
             log.info("writer %s loaded in %.1f s", generator.client.model, warm_s)
