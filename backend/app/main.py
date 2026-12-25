@@ -4,6 +4,7 @@ import logging
 import os
 import pathlib
 import secrets
+import time
 import types
 
 from fastapi import Depends, FastAPI, Header, WebSocket, WebSocketDisconnect
@@ -15,7 +16,7 @@ from app.material import used_topics
 from app.director import load_director
 from app.face_check import router as face_check_router
 from app import demo, llm, tonight, writers
-from app.generate import FILTER_RETRIES, FILTER_TIMING, llm_stack, warm_up
+from app.generate import DEMO_BRIDGES, FILTER_RETRIES, FILTER_TIMING, llm_stack, warm_up
 from app.live import AnnouncedSim, BankOnlySafety, ButtonSource, WebSocketPlayer, git_sha, load_sessions
 from app.log import SESSIONS, SessionLog, read_session
 from app.pauses import Pauses
@@ -49,6 +50,8 @@ app.add_middleware(
 )
 app.include_router(face_check_router, dependencies=[Depends(demo.hide)])
 news_lock = asyncio.Lock()  # visitors who arrive before the day's news is cached share one paid fetch
+news_empty: tuple[float, dict] | None = None  # (when, result) of a fetch that found nothing, which is not cached on disk
+NEWS_RETRY_S = 600  # so a bad day costs a fetch every 10 minutes at most, not one per page view (judgment call)
 tts_engine = None  # loading Kokoro takes seconds, so the first show pays for it, not server start
 sessions_dir = pathlib.Path(os.environ.get("SESSIONS_DIR") or SESSIONS)  # where this show's log goes
 # Read-only earlier shows the director learns from on top of sessions_dir: the hosted demo starts from the laptop's.
@@ -129,6 +132,15 @@ async def get_writers() -> dict:
     return await asyncio.to_thread(writers.listing)
 
 
+async def _news(visitor: bool) -> dict:
+    global news_empty
+    if visitor and news_empty and time.monotonic() - news_empty[0] < NEWS_RETRY_S:
+        return news_empty[1]
+    result = await asyncio.to_thread(tonight_build)
+    news_empty = None if result["market"] or result["gists"] else (time.monotonic(), result)
+    return result
+
+
 @app.get("/tonight")
 async def get_tonight(refresh: bool = False, x_demo_token: str | None = Header(None)) -> dict:
     """Tonight's market line and gists for the pre-show panel (D-119). `enabled` false means the panel stays hidden."""
@@ -143,7 +155,7 @@ async def get_tonight(refresh: bool = False, x_demo_token: str | None = Header(N
                 tonight.load_or_build, lambda: tonight.build(tonight.http_get, *tonight_clients()), refresh=True)
         else:
             async with news_lock:
-                result = await asyncio.to_thread(tonight_build)
+                result = await _news(visitor)
     except Exception as e:  # noqa: BLE001 - no key or a dead provider: the show runs without tonight's context
         log.warning("tonight fetch failed: %s", e)
         return {"enabled": True, "market": None, "gists": [],
@@ -342,7 +354,9 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
                 if msg.get(field) is not None:
                     log.info("ignored %s %s: the joke writer is not a local model", field, msg[field])
         generator, safety, fallback, bridge_lines = make_stack(msg["room"], writer, prompt)
-        if ping := getattr(safety, "ping", None):
+        if demo.enabled() and bridge_lines:
+            bridge_lines = list(DEMO_BRIDGES)
+        if demo.enabled() and (ping := getattr(safety, "ping", None)):
             try:
                 await asyncio.to_thread(ping)
             except llm.LLMError as e:  # with the checker down every new line is rejected: a whole show of stock jokes
@@ -354,7 +368,8 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
         if tonight.enabled() and msg.get("tonight") and (set_tonight := getattr(generator, "set_tonight", None)):
             try:  # D-119: a failed check means no tonight context, never a failed show
                 if ctx := await asyncio.to_thread(tonight_vet, msg["tonight"]):
-                    ctx.spread(msg["bits"])
+                    if demo.enabled():  # the laptop keeps the fixed headline bits its shows were tested with
+                        ctx.spread(msg["bits"])
                     set_tonight(ctx)
                     if hasattr(safety, "allow_caps"):
                         safety.allow_caps = ctx.allow_caps

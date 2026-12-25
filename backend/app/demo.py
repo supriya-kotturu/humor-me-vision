@@ -3,7 +3,6 @@ The show log keeps the line a visitor types for the news, and numbers from their
 Settings are read when used, so with DEMO_MODE unset none of this changes anything."""
 import hashlib
 import hmac
-import json
 import logging
 import os
 import pathlib
@@ -91,18 +90,11 @@ def limits() -> tuple[int, int, int]:
                  (("FREE_SHOWS_PER_DAY", 5), ("SHOWS_PER_DAY", 15), ("SHOWS_PER_TOKEN", 20)))
 
 
-def _limit_refusal(label: str, logs: pathlib.Path) -> str | None:
-    """Counted from the show logs, so a restart does not reset it. A day is the last 24 hours."""
-    ever, today = [], []
-    for path in logs.glob("*.jsonl"):
-        try:
-            with path.open(encoding="utf-8") as f:
-                first = json.loads(f.readline())
-            ever.append(first["operator"])
-            if first["at"] > now() - 86400:
-                today.append(first["operator"])
-        except (OSError, ValueError, KeyError, TypeError):
-            continue  # a corrupt log is no show to count
+def _limit_refusal(label: str, claims: pathlib.Path) -> str | None:
+    """A day is the last 24 hours."""
+    rows = [line.split() for line in claims.read_text(encoding="utf-8").splitlines()] if claims.exists() else []
+    rows = [row for row in rows if len(row) == 2]  # a line torn by a crash is no claim
+    ever, today = [who for _, who in rows], [who for at, who in rows if float(at) > now() - 86400]
     free, per_day, per_token = limits()
     if label != TRIAL and ever.count(label) >= per_token:
         return SPENT
@@ -124,8 +116,14 @@ def claim(token: str | None, writer: str | None = None, prompt: str | None = Non
         return "That writing style is not on offer."
     if _on_stage:
         return "The robot is on stage. Try again in a few minutes."
-    if refusal := _limit_refusal(_label(token), logs):
+    # every start is counted, in a file so a restart does not reset it, and before anything paid: a visitor who leaves
+    # while the robot wakes has no show log but did start the GPU
+    claims = logs / "claims.txt"
+    if refusal := _limit_refusal(_label(token), claims):
         return refusal
+    claims.parent.mkdir(parents=True, exist_ok=True)
+    with claims.open("a", encoding="utf-8") as f:
+        f.write(f"{now():.0f} {_label(token)}\n")
     _on_stage = True
     log.info("demo show started for token %s", _label(token))
     return None

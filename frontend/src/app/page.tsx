@@ -205,17 +205,19 @@ export default function Home() {
       {choice("venue", "Where", VENUES)}
       {choice("energy", "Mood", ENERGIES)}
       {choice("age", "Ages", AGES)}
-      <fieldset className={styles.choice}>
-        <legend>Length</legend>
-        <div className={styles.chips}>
-          {LENGTHS.map(([value, shown]) => (
-            <label key={value} className={setup.bits === value ? styles.chipOn : styles.chip}>
-              <input type="radio" name="bits" checked={setup.bits === value} onChange={() => set({ bits: value })} />
-              {shown}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      {DEMO && (
+        <fieldset className={styles.choice}>
+          <legend>Length</legend>
+          <div className={styles.chips}>
+            {LENGTHS.map(([value, shown]) => (
+              <label key={value} className={setup.bits === value ? styles.chipOn : styles.chip}>
+                <input type="radio" name="bits" checked={setup.bits === value} onChange={() => set({ bits: value })} />
+                {shown}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
     </>
   );
   const delegateChoice = (
@@ -625,7 +627,7 @@ export default function Home() {
                   {/* Masked: visitors record and share their screens. */}
                   <input
                     type="password"
-                    value={setup.code ?? ""}
+                    value={onTrial ? "" : (setup.code ?? "")} // or a pasted token would join the built-in one
                     onChange={(e) => set({ code: e.target.value })}
                     autoCapitalize="none"
                     autoComplete="off"

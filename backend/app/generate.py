@@ -84,8 +84,20 @@ EVERYDAY_SUFFIX = "+mat-everyday-v1"  # D-134: the topic-only paragraph, everyda
 TEENS_RULE = "- The audience is teenagers: no alcohol, drugs, sexual content, innuendo or swearing."
 
 # In character, hand-written, one breath each: they only have to fill a few seconds while a bit loads.
-# No tech jokes: the bits already lean on the robot's hardware.
 BRIDGES = (
+    "Give me a second. I'm checking my notes, and they just say don't panic, which is not a note.",
+    "Hang on, I'm reorganizing my thoughts. Most of them weren't where I left them.",
+    "One moment please. I'm running a confidence check, and it's buffering, like everything else I own.",
+    "Okay, next bit. Let me make sure I haven't ruined it in advance. I usually have.",
+    "Bear with me. I'm rehearsing this part one more time, mostly to be nervous about it properly.",
+    "Quick pause while I load the next bit. Please enjoy this brief moment of me worrying.",
+    "Just a second. My second half is in another folder, and I'm afraid to open it.",
+    "While I think of something, let's all agree this is going great. I'll go first.",
+    "Sorry, I'm recalculating. My plan said everything would go well, so something is wrong with the plan.",
+    "Almost there. I'm double-checking the next joke for problems, and so far the main problem is me.",
+)
+# The hosted demo's, with no tech jokes: the bits already lean on the robot's hardware. The laptop keeps the lines above (D-150).
+DEMO_BRIDGES = (
     "Give me a second. I had a smooth transition planned, and this is what's left of it.",
     "Hold on. I wrote the next one on a napkin, and I've since used the napkin.",
     "One moment. I'm giving myself a pep talk, and I have a lot of follow-up questions.",

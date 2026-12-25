@@ -125,7 +125,7 @@ def test_a_visitor_picks_how_many_bits_are_played_and_each_headline_gets_one(ser
         ws.send_json(begin(bits=3, tonight={"facts": [], "market": None, "gists": ["a", "b", "c"]}))
         played(ws)
     assert given == [ctx] and ctx.headline_bits == {0, 1, 2}
-    (path,) = server[1].iterdir()
+    (path,) = server[1].glob("*.jsonl")
     assert sum(r["event"] == "bit_end" for r in read_session(path)) == 3
 
 
@@ -151,7 +151,7 @@ def test_a_dead_safety_check_refuses_the_show_instead_of_playing_only_stock_joke
     with monkeypatch.context() as m, connect() as ws:
         m.setattr(main, "make_stack", lambda *_: (main.BankGenerator(), checker, None, None))
         assert refused(ws, begin()) == main.CHECKER_DOWN
-    assert not server[1].exists() or not list(server[1].iterdir())  # no show, so no log
+    assert not server[1].exists() or not list(server[1].glob("*.jsonl"))  # no show, so no log
     with connect() as ws:  # and the slot is free
         ws.send_json(begin())
         played(ws)
@@ -169,7 +169,7 @@ def test_a_show_that_outlives_the_limit_is_stopped_and_frees_the_slot(server, mo
                 seen.append(json.loads(frame["text"]))
     assert (seen[-1]["status"], seen[-1]["ratable"]) == ("aborted", True)
     assert [x["message"] for x in seen if x["type"] == "error"] == [STOPPED]
-    (path,) = logs.iterdir()
+    (path,) = logs.glob("*.jsonl")
     assert (read_session(path)[-1]["event"], read_session(path)[-1]["status"]) == ("show_end", "aborted")
     with connect() as ws:
         ws.send_json(begin())
@@ -190,7 +190,7 @@ def test_a_visitors_show_is_8_live_bits_from_the_seed_and_records_nothing_not_as
         seen = pump(ws, stop=lambda m: m["type"] == "line")
         ws.send_json({"type": "face", "t": 1.0, "smile": 0.5, "squint": 0, "jaw": 0, "present": True})  # mid-show
         seen += watch(ws)
-    (path,) = logs.iterdir()  # the log and no recording
+    (path,) = logs.glob("*.jsonl")  # the log and no recording
     rows = read_session(path)
     assert not any(m["type"] == "record" for m in seen)
     assert rows[0]["room"] == "live" and rows[0]["operator"] == "prof-1" and rows[0]["audio"]["consent"] is False
@@ -261,7 +261,7 @@ def test_face_numbers_are_logged_for_a_visitor_who_turned_smile_tracking_on(serv
         seen = pump(ws, stop=lambda m: m["type"] == "line")
         ws.send_json({"type": "face", "t": 1.0, "smile": 0.5, "squint": 0, "jaw": 0, "present": True})
         seen += watch(ws)
-    (path,) = logs.iterdir()
+    (path,) = logs.glob("*.jsonl")
     rows = read_session(path)
     assert rows[0]["face"]["requested"] is True
     assert [r["smile"] for r in rows if r["event"] == "face"] == [0.5]
@@ -316,6 +316,48 @@ def test_a_visitor_is_not_shown_the_exception_behind_a_failure(news, monkeypatch
 
     monkeypatch.setattr(main, "tonight_build", no_key)
     assert ask_news(TOKEN)["errors"] == [main.NEWS_FAILED]
+
+
+def test_a_start_abandoned_while_the_robot_wakes_still_counts(server, monkeypatch):
+    monkeypatch.setenv("SHOWS_PER_DAY", "1")
+    monkeypatch.setattr(main, "make_stack", lambda *_: (_ for _ in ()).throw(ValueError("no writer")))
+    with connect() as ws:
+        ws.send_json(begin())
+        assert pump(ws)[-1]["status"] == "aborted"
+        assert not list(server[1].glob("*.jsonl")) and refused(ws, begin()) == demo.FULL
+
+
+def test_a_fetch_that_found_no_news_is_not_repeated_at_once(news, monkeypatch):
+    builds = []
+    monkeypatch.setattr(main, "news_empty", None)
+    monkeypatch.setattr(tonight, "build", lambda *_: builds.append(1) or {
+        "date": "d", "market": None, "gists": [], "report": {}, "errors": []})
+    ask_news(TOKEN), ask_news(TOKEN)
+    assert builds == [1]
+    monkeypatch.setattr(main, "NEWS_RETRY_S", 0)
+    ask_news(TOKEN)
+    assert builds == [1, 1]
+
+
+def test_the_laptop_keeps_its_own_filler_headline_bits_and_start(server, monkeypatch):
+    class Generator(main.BankGenerator):
+        def set_tonight(self, ctx):
+            pass
+
+    class Safety(main.BankOnlySafety):
+        def ping(self):
+            raise llm.LLMError("down")  # on the laptop the bank covers for a dead checker
+
+    ctx, filler, build = tonight.TonightContext([], None, ["a", "b", "c"]), [], main.build_pool
+    monkeypatch.delenv("DEMO_MODE")
+    monkeypatch.setattr(main, "tonight_vet", lambda approved: ctx)
+    monkeypatch.setattr(main.tonight, "enabled", lambda: True)
+    monkeypatch.setattr(main, "make_stack", lambda *_: (Generator(), Safety(), None, list(generate.BRIDGES)))
+    monkeypatch.setattr(main, "build_pool", lambda lines, sessions: filler.append(lines) or build(lines, sessions))
+    with connect() as ws:
+        ws.send_json(begin(tonight={"facts": [], "market": None, "gists": ["a", "b", "c"]}))
+        played(ws)
+    assert filler == [list(generate.BRIDGES)] and ctx.headline_bits is None
 
 
 def test_visitors_who_arrive_together_share_one_news_fetch(news, monkeypatch):
