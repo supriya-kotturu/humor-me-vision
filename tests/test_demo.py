@@ -18,7 +18,7 @@ pytest.importorskip("httpx")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import demo, safety, tonight  # noqa: E402
+from app import demo, generate, llm, safety, tonight  # noqa: E402
 from app.log import SessionLog, read_session  # noqa: E402
 from scripts import demo_token  # noqa: E402
 from scripts.export_seed import export  # noqa: E402
@@ -112,6 +112,20 @@ def test_the_slot_is_free_after_a_show_that_finished_or_failed(server, monkeypat
         played(ws)
 
 
+def test_a_dead_safety_check_refuses_the_show_instead_of_playing_only_stock_jokes(server, monkeypatch):
+    def rejected(*args, **kwargs):
+        raise llm.LLMError("http 401", 401)
+
+    checker = generate.LiveSafety(types.SimpleNamespace(chat=rejected))
+    with monkeypatch.context() as m, connect() as ws:
+        m.setattr(main, "make_stack", lambda *_: (main.BankGenerator(), checker, None, None))
+        assert refused(ws, begin()) == main.CHECKER_DOWN
+    assert not server[1].exists() or not list(server[1].iterdir())  # no show, so no log
+    with connect() as ws:  # and the slot is free
+        ws.send_json(begin())
+        played(ws)
+
+
 def test_a_show_that_outlives_the_limit_is_stopped_and_frees_the_slot(server, monkeypatch):
     _, logs = server
     with monkeypatch.context() as m, connect() as ws:
@@ -131,7 +145,7 @@ def test_a_show_that_outlives_the_limit_is_stopped_and_frees_the_slot(server, mo
         played(ws)
 
 
-def test_a_visitors_show_is_3_live_bits_from_the_seed_and_records_nothing_not_asked_for(server, monkeypatch, caplog):
+def test_a_visitors_show_is_8_live_bits_from_the_seed_and_records_nothing_not_asked_for(server, monkeypatch, caplog):
     seed, logs = server
     before = {p.name: p.read_bytes() for p in seed.iterdir()}
     read, real = [], main.load_sessions
@@ -151,7 +165,7 @@ def test_a_visitors_show_is_3_live_bits_from_the_seed_and_records_nothing_not_as
     assert rows[0]["room"] == "live" and rows[0]["operator"] == "visitor" and rows[0]["audio"]["consent"] is False
     assert rows[0]["face"] == {"requested": False, "delegate": None}
     assert not {"face", "face_status"} & {r["event"] for r in rows}
-    assert sum(r["event"] == "bit_end" for r in rows) == 3
+    assert sum(r["event"] == "bit_end" for r in rows) == 8
     assert cached_from == [[]]  # no joke from an earlier show is played to a visitor
     assert read == [seed] and {p.name: p.read_bytes() for p in seed.iterdir()} == before
     for private in (TOKEN.rsplit(".", 1)[1], SECRET):  # the signature is in every form of the token

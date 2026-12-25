@@ -203,7 +203,7 @@ export default function Home() {
           <h1>humor-me</h1>
           <p>
             {DEMO
-              ? "A robot comedian performs three short bits. Turn your sound on and turn off silent mode, then rate each bit with a tap or a key. We save your ratings and what you pick or type. We never use your microphone, and your camera only if you turn it on."
+              ? "A robot comedian performs eight short bits, about eight minutes. Turn your sound on and turn off silent mode, then rate each bit with a tap or a key. We save your ratings and what you pick or type. We never use your microphone, and your camera only if you turn it on."
               : "A robot comedian that listens to the room. Pick a few settings, press Start, and it performs."}
           </p>
         </header>

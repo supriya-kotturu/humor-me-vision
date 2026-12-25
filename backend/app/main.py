@@ -54,6 +54,7 @@ seed_dir = pathlib.Path(os.environ["DIRECTOR_SEED_DIR"]) if os.environ.get("DIRE
 reaction_config = REACTION
 HEALTH_MIN = 0.99
 AUDIO_WAIT_S = 15.0  # the operator may be answering the browser's microphone prompt
+CHECKER_DOWN = "The robot can't check its jokes right now, so there is no show. Please try again later."
 NEWS_FAILED = "Some of today's news could not be fetched."
 
 
@@ -335,6 +336,13 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
                 if msg.get(field) is not None:
                     log.info("ignored %s %s: the joke writer is not a local model", field, msg[field])
         generator, safety, fallback, bridge_lines = make_stack(msg["room"], writer, prompt)
+        if ping := getattr(safety, "ping", None):
+            try:
+                await asyncio.to_thread(ping)
+            except llm.LLMError as e:  # with the checker down every new line is rejected: a whole show of stock jokes
+                log.warning("show refused: the safety check does not answer (%s)", e)
+                await ws.send_json({"type": "error", "about": "start", "message": CHECKER_DOWN})
+                return
         if material := getattr(generator, "material", None):
             material.set_history(used_topics(sessions))  # D-117: a topic no earlier show used
         if tonight.enabled() and msg.get("tonight") and (set_tonight := getattr(generator, "set_tonight", None)):
@@ -373,8 +381,7 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
                                audio=audio, git_sha=sha, config=reaction_config, fallback=fallback,
                                bridge_lines=bridge_lines, cached=pool.bits, cache_info=pool,
                                predict=predict_enabled(), pick_rule=pick_rule, audience=msg["audience"],
-                               rate_lines=msg["rate_lines"], smile_readout=_view_setup(live, msg), show_learnt=msg["show_learnt"], face=_face_setup(live, msg["face"]),
-                               **({"n_bits": demo.BITS} if demo.enabled() else {}))
+                               rate_lines=msg["rate_lines"], smile_readout=_view_setup(live, msg), show_learnt=msg["show_learnt"], face=_face_setup(live, msg["face"]))
         finally:
             live.running = False
         status = "finished"

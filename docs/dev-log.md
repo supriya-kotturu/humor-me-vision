@@ -374,6 +374,12 @@ Later, during the 90k extension run:
 - **Caught by:** the user, live.
 - **Fix:** a failed copy now skips that frame (counted in `dropped`) and the next tick tries again; capture stops only after 3 s of failures with no success (`grabFailed`, `GRAB_GIVE_UP_MS` in `faceWindow.ts`). Checked in headless Chrome by making the copy fail on purpose: 1 s of failures (16 frames) kept it running; 4.5 s stopped it with the same message.
 
+## 2026-12-24 · Hosted show played only stock robot jokes
+- **Symptom:** every joke in show `93440afe9f2f` was about RAM, batteries or parsers, although everyday topics were on. The user rated it 1.
+- **Cause:** the Claude API key stopped working (HTTP 401) between 18:11 and 19:02. The safety check rejects a line it can't check, so all 44 lines the writer wrote and sent to it were dropped, and the hand-written bank filled in. Only the server log said so.
+- **Caught by:** the user, live; then the `reason` field in the show log's `candidates` rows.
+- **Fix:** a show now tests the safety check once before it starts. If there is no answer, the visitor is told and no show runs (`LiveSafety.ping`, `main._show`). A failure in the middle of a show still falls back to the bank.
+
 ## 2026-12-09 · Worktree cleanup removed the running server's tree, next to junctions into the real data
 - **Symptom:** a cleanup loop meant to keep two worktrees (the servers' and an open PR's) removed them too. Git deleted part of the servers' tree (`backend/app` among it) before stopping at a file the running server had locked.
 - **Cause:** the loop skipped names with `case "$w" in live-main|...`, but this shell's `ls` prints folders with a trailing `/` (`live-main/`), so nothing matched. Worse, worktrees here hold junctions (`data/sessions`, `data/face-checks`, `frontend/node_modules`) that point at the main checkout's real folders, so a recursive delete that followed them could wipe the session logs.
