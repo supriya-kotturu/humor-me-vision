@@ -124,17 +124,25 @@ export default function Home() {
   }, [trialOver]);
 
   // Asked again after every show; nothing is shown while it is unknown.
-  const [left, setLeft] = useState<{ today?: number; token?: number | null; per_token?: number }>({});
+  const [left, setLeft] = useState<{ today?: number; token?: number | null; per_token?: number; free?: number; at_once?: number }>({});
   const code = setup.code?.trim() ?? "";
   useEffect(() => {
     if (!DEMO || busy) return;
     let current = true;
-    fetch(`${API}/shows-left`, { headers: TOKEN_SHAPE.test(code) ? { "X-Demo-Token": code } : {} })
-      .then((r) => r.json())
-      .then((d) => current && setLeft(d))
-      .catch(() => {});
+    let again: ReturnType<typeof setTimeout>;
+    const ask = () =>
+      fetch(`${API}/shows-left`, { headers: TOKEN_SHAPE.test(code) ? { "X-Demo-Token": code } : {} })
+        .then((r) => r.json())
+        .then((d) => {
+          if (!current) return;
+          setLeft(d);
+          if (d.free === 0) again = setTimeout(ask, 20_000); // only while all are taken: asking keeps the paid server awake
+        })
+        .catch(() => {});
+    ask();
     return () => {
       current = false;
+      clearTimeout(again);
       setLeft({});
     };
   }, [busy, code]);
@@ -715,8 +723,16 @@ export default function Home() {
                       </strong>
                       {typeof left.token === "number" && ` Your token has ${left.token} left in total.`}
                     </p>
+                    {left.free === 0 ? (
+                      <p>
+                        {left.at_once === 1 ? "The robot is" : `All ${left.at_once} robots are`} on stage right now. One should be
+                        free in a few minutes.
+                      </p>
+                    ) : (
+                      (left.at_once ?? 1) > 1 && <p>Up to {left.at_once} people can watch at once, each with their own show.</p>
+                    )}
                     <p>
-                      Each one runs on a paid GPU and counts even if you leave early, so please stay for the whole show. Short on
+                      Each show runs on a paid GPU and counts even if you leave early, so please stay to the end. Short on
                       time? Pick 3 bits.
                     </p>
                   </>

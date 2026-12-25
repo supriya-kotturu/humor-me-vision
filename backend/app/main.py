@@ -6,6 +6,7 @@ import pathlib
 import secrets
 import time
 import types
+from typing import NamedTuple
 
 from fastapi import Depends, FastAPI, Header, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -36,8 +37,11 @@ async def lifespan(_: FastAPI):
     if demo.enabled():
         demo.limits()
         writers.offered()  # a typo in these or JOKE_WRITERS stops the boot, not a visitor's show
-        # load the voice now, or the first visitor waits for it
-        await asyncio.to_thread(lambda: get_tts().synthesize("Ready."))
+        # load the voices now, or the first visitor waits for them
+        urls = demo.writer_urls()
+        stages[:] = [Stage(i, await asyncio.to_thread(load_voice), urls[i] if urls else None) for i in range(demo.at_once())]
+        for stage in stages:
+            await asyncio.to_thread(stage.voice.synthesize, "Ready.")
     yield
 
 
@@ -52,6 +56,7 @@ app.include_router(face_check_router, dependencies=[Depends(demo.hide)])
 news_lock = asyncio.Lock()  # visitors who arrive before the day's news is cached share one paid fetch
 news_empty: tuple[float, dict] | None = None  # (when, result) of a fetch that found nothing, which is not cached on disk
 NEWS_RETRY_S = 600  # so a bad day costs a fetch every 10 minutes at most, not one per page view (judgment call)
+stages: list["Stage"] = []  # the demo's free ones
 tts_engine = None  # loading Kokoro takes seconds, so the first show pays for it, not server start
 sessions_dir = pathlib.Path(os.environ.get("SESSIONS_DIR") or SESSIONS)  # where this show's log goes
 # Read-only earlier shows the director learns from on top of sessions_dir: the hosted demo starts from the laptop's.
@@ -63,12 +68,23 @@ CHECKER_DOWN = "The robot can't check its jokes right now, so there is no show. 
 NEWS_FAILED = "Some of today's news could not be fetched."
 
 
+class Stage(NamedTuple):
+    """What one demo show has to itself, so shows running together do not slow each other down (D-151)."""
+    number: int
+    voice: object
+    writer_url: str | None
+
+
+def load_voice():
+    from app.tts import KokoroTTS, SerialTTS
+
+    return SerialTTS(KokoroTTS())
+
+
 def get_tts():
     global tts_engine
     if tts_engine is None:
-        from app.tts import KokoroTTS, SerialTTS
-
-        tts_engine = SerialTTS(KokoroTTS())
+        tts_engine = load_voice()
     return tts_engine
 
 
@@ -143,11 +159,12 @@ async def _news(visitor: bool) -> dict:
 
 @app.get("/shows-left")
 async def shows_left(x_demo_token: str | None = Header(None)) -> dict:
-    """What the demo's Start button is about to use up; without a good token, the plain link's count."""
+    """What the demo's Start button is about to use up; without a good token, the plain link's count. `free`: how many of the
+    `at_once` shows could start right now."""
     if not demo.enabled():
         return {}
     label = demo.TRIAL if demo.token_refusal(x_demo_token) else x_demo_token.split(".")[0]
-    return demo.shows_left(label, sessions_dir)
+    return demo.shows_left(label, sessions_dir) | {"free": demo.free(), "at_once": demo.at_once()}
 
 
 @app.get("/tonight")
@@ -344,11 +361,17 @@ def _log_view(live: types.SimpleNamespace, msg: dict) -> None:
         log.warning("view row dropped", exc_info=True)
 
 
-async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.SimpleNamespace) -> None:
+def _leave(stage: Stage | None) -> None:
+    if stage:
+        stages.append(stage)
+    demo.release()
+
+
+async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.SimpleNamespace, stage: Stage | None = None) -> None:
     seed = secrets.randbits(32)  # the director's seed, logged as policy.seed; selector and sim draw their own
     try:
         sessions, sha, tts = await asyncio.gather(asyncio.to_thread(past_sessions),
-                                                  asyncio.to_thread(git_sha), asyncio.to_thread(get_tts))
+                                                  asyncio.to_thread(git_sha), asyncio.to_thread(lambda: stage.voice if stage else get_tts()))
         director = load_director(sessions, seed=seed)
         # Before the microphone and the log: a writer that cannot load stops the show here, not after show_start
         # with every bit on the bank.
@@ -357,12 +380,15 @@ async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.Sim
             writer = writers.resolve(msg.get("writer"))  # ValueError: the show fails here with the reason
             prompt = writers.resolve_prompt(msg.get("prompt"))
             pick_rule = writers.resolve_pick(msg.get("distinct"))
-            await asyncio.to_thread(writers.unload_others, writer)
+            if not demo.enabled():  # a demo writer's GPU fits two, and Ollama drops an idle one for a third
+                await asyncio.to_thread(writers.unload_others, writer)
         else:
             for field in ("writer", "prompt", "distinct"):
                 if msg.get(field) is not None:
                     log.info("ignored %s %s: the joke writer is not a local model", field, msg[field])
         generator, safety, fallback, bridge_lines = make_stack(msg["room"], writer, prompt)
+        if stage and stage.writer_url and getattr(generator, "client", None):
+            generator.client.base_url = stage.writer_url
         if demo.enabled() and bridge_lines:
             bridge_lines = list(DEMO_BRIDGES)
         if demo.enabled() and (ping := getattr(safety, "ping", None)):
@@ -510,9 +536,12 @@ async def session(ws: WebSocket) -> None:
                 live.log = None  # the previous show can no longer be rated
                 live.clock, live.pauses = None, Pauses()
                 live.face_budget = FaceBudget()  # per show, so a later show's flood still warns
-                show = asyncio.create_task(_show(ws, msg, played, live))
+                stage = None
+                if demo.enabled() and stages:
+                    stages.remove(stage := min(stages))  # the lowest number, whose GPU is the likeliest to be awake
+                show = asyncio.create_task(_show(ws, msg, played, live, stage))
                 if demo.enabled():  # a callback, not a finally in _show: a task cancelled before it starts has no body
-                    show.add_done_callback(lambda _: demo.release())
+                    show.add_done_callback(lambda _, stage=stage: _leave(stage))
     except WebSocketDisconnect:
         pass
     finally:

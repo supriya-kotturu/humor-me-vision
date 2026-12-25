@@ -22,7 +22,7 @@ flowchart LR
         RATE["Rating prompt<br/>1 to 5 or Skip"]
     end
 
-    subgraph Backend["Backend: FastAPI websocket, one show at a time"]
+    subgraph Backend["Backend: FastAPI websocket, one show at a time (hosted demo: three)"]
         PROTO["Protocol<br/>checked messages"]
         LOOP["Show loop<br/>8 bits x 5 jokes,<br/>render-ahead, bridge lines"]
         DIR["Director<br/>LinUCB + eps 0.2,<br/>rebuilt by replay"]

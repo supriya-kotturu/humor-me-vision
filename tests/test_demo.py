@@ -1,4 +1,4 @@
-"""Demo mode: the signed token, one show at a time, what the server overrides, what the director learns from, and the seed export."""
+"""Demo mode: the signed token, how many shows run at once, what the server overrides, what the director learns from, and the seed export."""
 import asyncio
 import datetime
 import json
@@ -44,8 +44,10 @@ def server(monkeypatch, tmp_path):
     monkeypatch.setenv("DEMO_SECRET", SECRET)
     monkeypatch.delenv("JOKE_WRITERS", raising=False)
     monkeypatch.delenv("JOKE_WRITER_MODEL", raising=False)
-    monkeypatch.setattr(demo, "_on_stage", False)
+    monkeypatch.setattr(demo, "_on_stage", 0)
     monkeypatch.setattr(main, "get_tts", FakeTTS)
+    monkeypatch.setattr(main, "load_voice", FakeTTS)
+    monkeypatch.setattr(main, "stages", [])
     monkeypatch.setattr(main, "seed_dir", seed)
     monkeypatch.setattr(main, "sessions_dir", logs)
     monkeypatch.setattr(main, "reaction_config", FAST)
@@ -208,7 +210,7 @@ def test_a_visitors_show_is_8_live_bits_from_the_seed_and_records_nothing_not_as
 @pytest.fixture
 def clock(monkeypatch):
     monkeypatch.setenv("DEMO_SECRET", SECRET)
-    monkeypatch.setattr(demo, "_on_stage", False)
+    monkeypatch.setattr(demo, "_on_stage", 0)
     monkeypatch.setattr(demo, "now", lambda: NOW)
 
 
@@ -327,12 +329,13 @@ def test_a_visitor_sees_how_many_shows_are_left(server, monkeypatch):
     for name, value in (("FREE_SHOWS_PER_DAY", "1"), ("SHOWS_PER_DAY", "3"), ("SHOWS_PER_TOKEN", "5")):
         monkeypatch.setenv(name, value)
     free = demo.make_token(demo.TRIAL, 0)
-    plain = {"today": 1, "token": None, "per_token": 5}
-    assert (left(free), left("nope"), left(TOKEN)) == (plain, plain, {"today": 3, "token": 5, "per_token": 5})
+    room = {"free": 1, "at_once": 1}
+    plain = {"today": 1, "token": None, "per_token": 5, **room}
+    assert (left(free), left("nope"), left(TOKEN)) == (plain, plain, {"today": 3, "token": 5, "per_token": 5, **room})
     for token in (free, TOKEN):
         assert demo.claim(token, logs=server[1]) is None
         demo.release()
-    assert (left(free), left(TOKEN)) == ({**plain, "today": 0}, {"today": 1, "token": 4, "per_token": 5})
+    assert (left(free), left(TOKEN)) == ({**plain, "today": 0}, {"today": 1, "token": 4, "per_token": 5, **room})
     monkeypatch.delenv("DEMO_MODE")
     assert left(TOKEN) == {}
 
@@ -447,7 +450,7 @@ def test_a_visitors_choices_reach_the_show_and_an_unoffered_one_never_takes_the_
     with connect() as ws:
         for junk in ({"writer": "humor-qwen3-C"}, {"prompt": "gen-v9"}):
             assert "not on offer" in refused(ws, begin(**junk))
-        assert demo._on_stage is False
+        assert demo._on_stage == 0
         ws.send_json(begin(writer=BASE, prompt="gen-v4"))
         played(ws)
     assert chosen == [(BASE, "gen-v4")]
@@ -477,6 +480,31 @@ def test_a_failed_save_names_no_server_path(server, monkeypatch, save):
     assert [m["type"] for m in sent] == ["error"] and "/data" not in sent[0]["message"]
 
 
+def test_two_visitors_play_together_each_on_their_own_voice_and_writer_and_a_third_waits(server, monkeypatch):
+    urls, used = ["http://w1/v1", "http://w2/v1"], []
+    monkeypatch.setenv("WRITER_URLS", ",".join(urls))
+    ready = [main.Stage(i, FakeTTS(), url) for i, url in enumerate(urls)]
+    monkeypatch.setattr(main, "stages", list(ready))
+
+    def stack(*_):
+        generator = main.BankGenerator()
+        generator.client = types.SimpleNamespace(base_url="http://shared/v1", model=FUNNIER, local=False)
+        return generator, main.BankOnlySafety(), None, None
+    run = main.run_show
+    monkeypatch.setattr(main, "make_stack", stack)
+    monkeypatch.setattr(main, "run_show", lambda *a, **kw: used.append((kw["tts"], kw["generator"].client.base_url)) or run(*a, **kw))
+    with connect() as one, connect() as two, connect() as three:
+        for ws in (one, two):
+            ws.send_json(begin(bits=1))
+            assert ws.receive_json()["type"] == "writer"
+        assert main.stages == [] and "on stage" in refused(three, begin(bits=1))
+        assert TestClient(main.app).get("/shows-left").json().items() >= {"free": 0, "at_once": 2}.items()
+        played(one), played(two)
+    assert used == [(stage.voice, stage.writer_url) for stage in ready]
+    assert demo._on_stage == 0 and sorted(main.stages) == ready
+    assert len(list(server[1].glob("*.jsonl"))) == 2
+
+
 def test_a_typo_in_a_limit_stops_the_boot(server, monkeypatch):
     monkeypatch.setenv("SHOWS_PER_DAY", "fifteen")
     with pytest.raises(ValueError, match="fifteen"), TestClient(main.app):
@@ -485,9 +513,11 @@ def test_a_typo_in_a_limit_stops_the_boot(server, monkeypatch):
 
 def test_boot_needs_a_long_secret_and_loads_the_voice(server, monkeypatch):
     loaded = []
-    monkeypatch.setattr(main, "get_tts", lambda: loaded.append(1) or FakeTTS())
+    monkeypatch.setattr(main, "load_voice", lambda: loaded.append(1) or FakeTTS())
+    monkeypatch.setenv("WRITER_URLS", "http://w1/v1,http://w2/v1,http://w3/v1")
+    monkeypatch.setenv("SHOWS_AT_ONCE", "2")
     with TestClient(main.app):
-        assert loaded == [1]
+        assert loaded == [1, 1] and [s.writer_url for s in main.stages] == ["http://w1/v1", "http://w2/v1"]
     with monkeypatch.context() as m:
         m.setenv("JOKE_WRITERS", "qwen9")
         with pytest.raises(ValueError, match="qwen9"), TestClient(main.app):

@@ -1,5 +1,5 @@
-"""The live joke writers on Modal: Ollama on one T4, scaled to zero between shows. JOKE_WRITERS on the backend picks
-which of them a show may use.
+"""The live joke writers on Modal: Ollama on a T4 for each show that can run at once (three), scaled to zero between
+shows. JOKE_WRITERS on the backend picks which of them a show may use.
 
 From the repo root in PowerShell (Git Bash rewrites /gguf/), once (the weights are not in this repo):
 
@@ -13,12 +13,13 @@ From the repo root in PowerShell (Git Bash rewrites /gguf/), once (the weights a
     modal run deploy/modal_writer.py::create
     modal deploy deploy/modal_writer.py
 
-Then make an access token (it works only once allowed into the environment) and set, on the backend:
+Deploy this before the backend, which looks up the three URLs as it deploys. Then make an access token (it works only
+once allowed into the environment) and set, on the backend:
 
     modal workspace proxy-tokens create --name humor-me-backend
     modal workspace proxy-tokens allow <token id> main
 
-`OLLAMA_URL=<the deployed URL>/v1` and `OLLAMA_API_KEY=<token id>.<token secret>`.
+`OLLAMA_URL=<the first deployed URL>/v1` and `OLLAMA_API_KEY=<token id>.<token secret>`.
 """
 import pathlib
 import subprocess
@@ -55,10 +56,28 @@ image = (
 
 # One container, so the 3 calls of a bit and the /api/ps check all reach the same loaded model. Inputs above
 # NUM_PARALLEL: two bits can be in flight (D-115), plus status calls; Ollama queues what it cannot run.
-@app.function(image=image, gpu="T4", volumes={"/models": volume}, max_containers=1, scaledown_window=300)
+# One function per show rather than one with three containers: Modal would spread a show's calls over the containers.
+WRITER = dict(image=image, gpu="T4", volumes={"/models": volume}, max_containers=1, scaledown_window=300)
+
+
+@app.function(**WRITER)
 @modal.concurrent(max_inputs=10)
 @modal.web_server(PORT, startup_timeout=60, requires_proxy_auth=True)
 def serve():
+    subprocess.Popen(["ollama", "serve"])
+
+
+@app.function(**WRITER)
+@modal.concurrent(max_inputs=10)
+@modal.web_server(PORT, startup_timeout=60, requires_proxy_auth=True)
+def serve_2():
+    subprocess.Popen(["ollama", "serve"])
+
+
+@app.function(**WRITER)
+@modal.concurrent(max_inputs=10)
+@modal.web_server(PORT, startup_timeout=60, requires_proxy_auth=True)
+def serve_3():
     subprocess.Popen(["ollama", "serve"])
 
 

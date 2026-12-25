@@ -17,5 +17,5 @@ COPY sim sim
 COPY scripts scripts
 ENV HF_HUB_OFFLINE=1
 WORKDIR /srv/backend
-# One worker: the one-show-at-a-time slot lives in the process.
+# One worker: the show slots live in the process.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
