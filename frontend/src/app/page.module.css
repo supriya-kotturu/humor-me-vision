@@ -19,6 +19,13 @@
   font-size: clamp(1.6rem, 4vw, 2.2rem);
 }
 
+.robot {
+  width: 1.5em;
+  height: 1.5em;
+  margin-right: 0.35em;
+  vertical-align: -0.35em;
+}
+
 .header p {
   margin-top: 6px;
   opacity: 0.75;

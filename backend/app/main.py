@@ -143,10 +143,11 @@ async def _news(visitor: bool) -> dict:
 
 @app.get("/shows-left")
 async def shows_left(x_demo_token: str | None = Header(None)) -> dict:
-    """What the demo's Start button is about to use up. Empty for a bad token, and outside the demo."""
-    if not demo.enabled() or demo.token_refusal(x_demo_token):
+    """What the demo's Start button is about to use up; without a good token, the plain link's count."""
+    if not demo.enabled():
         return {}
-    return demo.shows_left(x_demo_token, sessions_dir)
+    label = demo.TRIAL if demo.token_refusal(x_demo_token) else x_demo_token.split(".")[0]
+    return demo.shows_left(label, sessions_dir)
 
 
 @app.get("/tonight")

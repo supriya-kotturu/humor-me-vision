@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useShow, type ShowSetup, type ShowState } from "./useShow";
@@ -15,6 +16,7 @@ import RoomStrip from "./RoomStrip";
 import WriterPicker, { type Writer } from "./WriterPicker";
 import { DEFAULT_PRESET, FACE_LIMITS, PRESETS, type Preset } from "./setupPresets";
 import { API, DEMO, REQUEST_URL, TRIAL_TOKEN, VIDEO_URL } from "./config";
+import robot from "./icon.svg";
 import styles from "./page.module.css";
 
 // [value the backend expects, what a first-time operator reads]
@@ -49,7 +51,7 @@ const STATUS: Record<ShowState, string> = {
 };
 
 // A visitor is a one-person live room on their own device: no recording, one rating per bit, camera only if asked for.
-const DEMO_SETUP: Partial<ShowSetup> = { operator: "visitor", room: "live", bits: 5, face: false, rateLines: false };
+const DEMO_SETUP: Partial<ShowSetup> = { operator: "visitor", room: "live", bits: 5, face: false, rateLines: false, code: TRIAL_TOKEN };
 
 export default function Home() {
   const {
@@ -74,7 +76,7 @@ export default function Home() {
   const [preset, setPreset] = useState<Preset>(DEFAULT_PRESET);
   const [debug, setDebug] = useState(false); // the show screen's Lines switch; always off at Start
   const [confirming, setConfirming] = useState(false);
-  const [tokenFromLink, setTokenFromLink] = useState(false);
+  const [tokenFromLink, setTokenFromLink] = useState(!!TRIAL_TOKEN); // so the page never opens on "you need a token"
   const [trialUsed, setTrialUsed] = useState(false);
   const [writers, setWriters] = useState<Writer[]>([]); // demo only, for the writer's label on the show screen
   const busy = state === "connecting" || state === "speaking";
@@ -94,9 +96,8 @@ export default function Home() {
       }
       const code = linked ?? sessionStorage.getItem("code") ?? (localStorage.getItem(TRIAL_USED) ? "" : TRIAL_TOKEN);
       setTrialUsed(!!localStorage.getItem(TRIAL_USED));
-      if (!code) return;
       setSetup((s) => ({ ...s, code }));
-      setTokenFromLink(true);
+      setTokenFromLink(!!code);
     };
     readCode();
     window.addEventListener("hashchange", readCode);
@@ -120,12 +121,12 @@ export default function Home() {
   }, [trialOver]);
 
   // Asked again after every show; nothing is shown while it is unknown.
-  const [left, setLeft] = useState<{ today?: number; token?: number | null }>({});
+  const [left, setLeft] = useState<{ today?: number; token?: number | null; per_token?: number }>({});
   const code = setup.code?.trim() ?? "";
   useEffect(() => {
-    if (!DEMO || busy || !TOKEN_SHAPE.test(code)) return;
+    if (!DEMO || busy) return;
     let current = true;
-    fetch(`${API}/shows-left`, { headers: { "X-Demo-Token": code } })
+    fetch(`${API}/shows-left`, { headers: TOKEN_SHAPE.test(code) ? { "X-Demo-Token": code } : {} })
       .then((r) => r.json())
       .then((d) => current && setLeft(d))
       .catch(() => {});
@@ -273,7 +274,10 @@ export default function Home() {
     <main className={showing ? styles.stage : styles.setupStage} data-demo={DEMO || undefined}>
       {!showing && (
         <header className={styles.header}>
-          <h1>humor-me</h1>
+          <h1>
+            {DEMO && <Image className={styles.robot} src={robot} alt="" unoptimized priority />}
+            humor-me
+          </h1>
           <p>
             {DEMO
               ? "A nervous robot does stand-up, just for you. Turn your volume up and tell it what made you laugh: it learns from every show."
@@ -631,9 +635,7 @@ export default function Home() {
             <section className={styles.step}>
               {askForToken && (
                 <p className={styles.help}>
-                  {trialUsed
-                    ? "That was your free show. Each one runs on a paid GPU, so another needs a token."
-                    : "Each show runs on a paid GPU, so the live demo needs a token."}{" "}
+                  {trialUsed ? "That was your free show, thanks for watching!" : "You need a token to play."}{" "}
                   {VIDEO_URL && (
                     <>
                       <a href={VIDEO_URL} target="_blank" rel="noopener noreferrer">
@@ -642,11 +644,12 @@ export default function Home() {
                       .{" "}
                     </>
                   )}
-                  {REQUEST_URL && "Request a token below; tokens last 7 days."}
+                  {REQUEST_URL &&
+                    `${trialUsed ? "Want more?" : ""} Ask for a token below: ${left.per_token ? `${left.per_token} shows, ` : ""}good for 7 days.`}
                 </p>
               )}
               {onTrial && !askForToken ? (
-                <p className={styles.help}>You get one free show, no token needed.</p>
+                <p className={styles.help}>This one&apos;s on us: you get one free show, no token needed.</p>
               ) : (
                 <label className={styles.field}>
                   <span>Demo token</span>

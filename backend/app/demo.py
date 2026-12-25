@@ -91,18 +91,18 @@ def limits() -> tuple[int, int, int]:
                  (("FREE_SHOWS_PER_DAY", 15), ("SHOWS_PER_DAY", 15), ("SHOWS_PER_TOKEN", 20)))
 
 
-def shows_left(token: str, logs: pathlib.Path) -> dict:
-    """{"today": shows this token can still start in the last 24 hours' budget, "token": what is left of its life, or None
-    for the plain link}. From claims.txt, where every start is counted, so a restart does not reset it."""
-    claims, label = logs / CLAIMS, _label(token)
+def shows_left(label: str, logs: pathlib.Path) -> dict:
+    """{"today": shows this token label can still start in the last 24 hours' budget, "token": what is left of its life, or
+    None for the plain link, "per_token": what a new one gets}. From claims.txt, where every start is counted, so a restart does not reset it."""
+    claims = logs / CLAIMS
     rows = [line.split() for line in claims.read_text(encoding="utf-8").splitlines()] if claims.exists() else []
     rows = [row for row in rows if len(row) == 2]  # a line torn by a crash is no claim
     ever, today = [who for _, who in rows], [who for at, who in rows if float(at) > now() - 86400]
     free, per_day, per_token = limits()
     left = per_day - len(today)
     if label == TRIAL:
-        return {"today": max(0, min(left, free - today.count(TRIAL))), "token": None}
-    return {"today": max(0, left), "token": max(0, per_token - ever.count(label))}
+        return {"today": max(0, min(left, free - today.count(TRIAL))), "token": None, "per_token": per_token}
+    return {"today": max(0, left), "token": max(0, per_token - ever.count(label)), "per_token": per_token}
 
 
 def claim(token: str | None, writer: str | None = None, prompt: str | None = None,
@@ -118,7 +118,7 @@ def claim(token: str | None, writer: str | None = None, prompt: str | None = Non
         return "That writing style is not on offer."
     if _on_stage:
         return "The robot is on stage. Try again in a few minutes."
-    left = shows_left(token, logs)
+    left = shows_left(_label(token), logs)
     if left["token"] == 0:
         return SPENT
     if left["today"] == 0:
