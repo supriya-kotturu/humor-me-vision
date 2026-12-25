@@ -13,7 +13,7 @@ A comic's best material is what everyone already has in their head tonight: the 
 | Piece | Where it comes from | How it is used |
 |---|---|---|
 | Market line | The S&P 500's last two daily closes (FRED), written as one sentence that names the date | Background in every bit |
-| Headline gist | Google News: today's top stories and two weeks of technology, business, entertainment and sports, each rewritten as one nameless sentence | Each one ticked is the topic of one bit, spread evenly over the show (D-149; bits 2 and 6 only before that) |
+| Headline gist | Google News: today's top stories and two weeks of technology, business, entertainment and sports, each rewritten as one nameless sentence | Each one ticked is the topic of one bit, picked at random (D-149; bits 2 and 6 only before that) |
 | One line about tonight | The operator, optional, for example "it's snowing" | Background in every bit |
 
 ## What stays out

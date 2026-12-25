@@ -96,7 +96,8 @@ export default function TonightPanel({ bits, onChange, token = "" }: Props) {
       )}
       {!!data.gists?.length && (
         <span role="status">
-          Each headline gets its own bit: {Math.min(picked.size, bits)} of {bits} bits use the news.
+          Bits are about everyday life. Each headline you tick takes over one of them, at random: {Math.min(picked.size, bits)}{" "}
+          of {bits} so far.
         </span>
       )}
       {(data.gists ?? []).map((g) => (

@@ -47,7 +47,7 @@ const STATUS: Record<ShowState, string> = {
 };
 
 // A visitor is a one-person live room on their own device: no recording, one rating per bit, camera only if asked for.
-const DEMO_SETUP: Partial<ShowSetup> = { operator: "visitor", room: "live", face: false, rateLines: false };
+const DEMO_SETUP: Partial<ShowSetup> = { operator: "visitor", room: "live", bits: 5, face: false, rateLines: false };
 
 export default function Home() {
   const {

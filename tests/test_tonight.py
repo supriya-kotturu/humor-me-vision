@@ -4,6 +4,7 @@ import asyncio
 import datetime
 import json
 import pathlib
+import random
 import re
 import sys
 
@@ -317,16 +318,23 @@ def test_only_bits_2_and_6_draw_a_headline():
     assert [ctx.draw(b) for b in range(8)] == [None, None, "a", None, None, None, "a", None]
 
 
-@pytest.mark.parametrize("gists, n_bits, want", [
-    ("ab", 8, [2, 6]), ("abc", 3, [0, 1, 2]), ("a", 3, [1]), ("abcde", 3, [0, 1, 2]), ("", 3, []), ("abcdefgh", 8, list(range(8)))])
-def test_in_a_show_every_picked_headline_gets_its_own_bit(gists, n_bits, want):
+def test_the_bits_that_take_a_headline_differ_between_shows():
+    ctx, seen = tonight.TonightContext([], None, ["a"]), set()
+    for seed in range(100):
+        ctx.spread(5, random.Random(seed))
+        seen |= ctx.headline_bits
+    assert seen == set(range(5))
+
+
+@pytest.mark.parametrize("gists, n_bits", [("ab", 8), ("abc", 3), ("a", 3), ("abcde", 3), ("", 3), ("abcdefgh", 8)])
+def test_in_a_show_every_picked_headline_gets_its_own_bit(gists, n_bits):
     ctx = tonight.TonightContext([], "market", list(gists))
     ctx.spread(n_bits)
     got = []
     for bit in range(n_bits):
         got.append(ctx.draw(bit))
         ctx.played(bit)
-    assert [b for b, g in enumerate(got) if g] == want == ctx.summary()["headline_bits"]
+    assert [b for b, g in enumerate(got) if g] == ctx.summary()["headline_bits"]
     assert [g for g in got if g] == list(gists)[:n_bits]
 
 
