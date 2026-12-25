@@ -102,6 +102,10 @@ def at_once() -> int:
     return max(1, min(writers_up, int(os.environ.get("SHOWS_AT_ONCE") or writers_up)))
 
 
+def free() -> int:
+    return max(0, at_once() - _on_stage)
+
+
 def shows_left(label: str, logs: pathlib.Path) -> dict:
     """{"today": shows this token label can still start in the last 24 hours' budget, "token": what is left of its life, or
     None for the plain link, "per_token": what a new one gets}. From claims.txt, where every start is counted, so a restart does not reset it."""
@@ -127,7 +131,7 @@ def claim(token: str | None, writer: str | None = None, prompt: str | None = Non
         return "That joke writer is not on offer."
     if prompt and prompt not in writers.PROMPT_IDS:
         return "That writing style is not on offer."
-    if _on_stage >= at_once():
+    if not free():
         return "Every robot is on stage right now. Try again in a few minutes."
     left = shows_left(_label(token), logs)
     if left["token"] == 0:

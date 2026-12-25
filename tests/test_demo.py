@@ -329,12 +329,13 @@ def test_a_visitor_sees_how_many_shows_are_left(server, monkeypatch):
     for name, value in (("FREE_SHOWS_PER_DAY", "1"), ("SHOWS_PER_DAY", "3"), ("SHOWS_PER_TOKEN", "5")):
         monkeypatch.setenv(name, value)
     free = demo.make_token(demo.TRIAL, 0)
-    plain = {"today": 1, "token": None, "per_token": 5}
-    assert (left(free), left("nope"), left(TOKEN)) == (plain, plain, {"today": 3, "token": 5, "per_token": 5})
+    room = {"free": 1, "at_once": 1}
+    plain = {"today": 1, "token": None, "per_token": 5, **room}
+    assert (left(free), left("nope"), left(TOKEN)) == (plain, plain, {"today": 3, "token": 5, "per_token": 5, **room})
     for token in (free, TOKEN):
         assert demo.claim(token, logs=server[1]) is None
         demo.release()
-    assert (left(free), left(TOKEN)) == ({**plain, "today": 0}, {"today": 1, "token": 4, "per_token": 5})
+    assert (left(free), left(TOKEN)) == ({**plain, "today": 0}, {"today": 1, "token": 4, "per_token": 5, **room})
     monkeypatch.delenv("DEMO_MODE")
     assert left(TOKEN) == {}
 
@@ -497,6 +498,7 @@ def test_two_visitors_play_together_each_on_their_own_voice_and_writer_and_a_thi
             ws.send_json(begin(bits=1))
             assert ws.receive_json()["type"] == "writer"
         assert main.stages == [] and "on stage" in refused(three, begin(bits=1))
+        assert TestClient(main.app).get("/shows-left").json().items() >= {"free": 0, "at_once": 2}.items()
         played(one), played(two)
     assert used == [(stage.voice, stage.writer_url) for stage in ready]
     assert demo._on_stage == 0 and sorted(main.stages) == ready
