@@ -1,13 +1,15 @@
 """The live joke writers on Modal: Ollama on one T4, scaled to zero between shows. JOKE_WRITERS on the backend picks
 which of them a show may use.
 
-From the repo root, once (the weights are not in this repo):
+From the repo root in PowerShell (Git Bash rewrites /gguf/), once (the weights are not in this repo):
 
-    pip install modal && modal setup
+    pip install modal
+    modal setup
     modal volume create humor-writer-models
-    for each of TRAINED, B and S2e1D2, from ../humor-me/data/dpo/train/gguf/:
-        modal volume put humor-writer-models humor-qwen3-B-Q4_K_M.gguf /gguf/
-        modal volume put humor-writer-models Modelfile.B /gguf/
+    modal volume put humor-writer-models ../humor-me/data/dpo/train/gguf/humor-qwen3-B-Q4_K_M.gguf /gguf/
+    modal volume put humor-writer-models ../humor-me/data/dpo/train/gguf/Modelfile.B /gguf/
+    modal volume put humor-writer-models ../humor-me/data/dpo/train/gguf/humor-qwen3-S2e1D2-Q4_K_M.gguf /gguf/
+    modal volume put humor-writer-models ../humor-me/data/dpo/train/gguf/Modelfile.S2e1D2 /gguf/
     modal run deploy/modal_writer.py::create
     modal deploy deploy/modal_writer.py
 

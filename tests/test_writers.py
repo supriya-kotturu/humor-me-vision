@@ -359,7 +359,7 @@ def test_the_writers_endpoint_serves_the_listing(local, monkeypatch):
 # --- a writer behind a proxy ---
 
 
-@pytest.mark.parametrize("key, want", [(None, None), ("id.secret", "Bearer id.secret")])
+@pytest.mark.parametrize("key, want", [(None, None), ("id.secret", "Bearer id.secret"), ("id.secret\n", "Bearer id.secret")])
 def test_every_ollama_call_sends_the_key_only_when_set(local, monkeypatch, key, want):
     if key:
         local.setenv("OLLAMA_API_KEY", key)

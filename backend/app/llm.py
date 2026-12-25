@@ -124,6 +124,7 @@ def run_with_retries(client, once: Callable[[float], str], validate: Callable[[s
 
 
 def bearer(key: str) -> dict[str, str]:
+    key = key.strip()  # urllib's error for a pasted newline quotes the whole header, key included
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 
