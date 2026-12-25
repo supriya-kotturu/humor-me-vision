@@ -17,6 +17,8 @@ import WriterPicker, { type Writer } from "./WriterPicker";
 import { DEFAULT_PRESET, FACE_LIMITS, PRESETS, type Preset } from "./setupPresets";
 import { API, DEMO, REQUEST_URL, TRIAL_TOKEN, VIDEO_URL } from "./config";
 import InfoIcon from "./icons/InfoIcon";
+import PauseIcon from "./icons/PauseIcon";
+import PlayIcon from "./icons/PlayIcon";
 import robot from "./icon.svg";
 import styles from "./page.module.css";
 
@@ -317,9 +319,7 @@ export default function Home() {
           onMouseDown={(e) => e.preventDefault()}
           onClick={togglePause}
         >
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            {paused ? <path d="M8 5v14l11-7z" fill="currentColor" /> : <path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor" />}
-          </svg>
+          {paused ? <PlayIcon /> : <PauseIcon />}
         </button>
       )}
       {busy && (
