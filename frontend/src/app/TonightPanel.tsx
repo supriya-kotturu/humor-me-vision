@@ -7,7 +7,7 @@ import styles from "./page.module.css";
 const MAX_FACTS = 1; // mirrors MAX_TONIGHT_FACTS in backend/app/tonight.py
 // mirrors MAX_GISTS: the server refuses a start message with more, and the fetch can offer up to 40
 const MAX_GISTS = 10;
-const TOKEN_SHAPE = /^[a-z0-9-]{1,32}\.\d{1,12}\.[0-9a-f]{64}$/; // mirrors TOKEN in backend/app/demo.py
+export const TOKEN_SHAPE = /^[a-z0-9-]{1,32}\.\d{1,12}\.[0-9a-f]{64}$/; // mirrors TOKEN in backend/app/demo.py
 
 type Fetched = { enabled: boolean; market?: { line: string } | null; gists?: string[]; people?: Record<string, string[]>; errors?: string[] };
 export type Approved = { facts: string[]; market: string | null; gists: string[] };

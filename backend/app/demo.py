@@ -17,6 +17,7 @@ LABELS = {"qwen3:4b-instruct": "Before training", "humor-qwen3-B": "Trained to b
           "humor-qwen3-S2e1D2": "Trained on everyday topics, then to be funnier"}
 MAX_SHOW_S = 900  # a paused or silent tab must not hold the one slot for ever (judgment call, not measured)
 TRIAL = "trial"  # the label of the token built into the public page
+CLAIMS = "claims.txt"
 SPENT = "This token has no shows left. If you're interested in the project or want to hire its creator, reach out for a new one."
 FULL = "That's all the shows for today. If you're interested in the project or want to hire its creator, reach out."
 MIN_SECRET_CHARS = 32  # anyone holding a token can guess a weak secret offline
@@ -90,17 +91,18 @@ def limits() -> tuple[int, int, int]:
                  (("FREE_SHOWS_PER_DAY", 15), ("SHOWS_PER_DAY", 15), ("SHOWS_PER_TOKEN", 20)))
 
 
-def _limit_refusal(label: str, claims: pathlib.Path) -> str | None:
-    """A day is the last 24 hours."""
+def shows_left(token: str, logs: pathlib.Path) -> dict:
+    """{"today": shows this token can still start in the last 24 hours' budget, "token": what is left of its life, or None
+    for the plain link}. From claims.txt, where every start is counted, so a restart does not reset it."""
+    claims, label = logs / CLAIMS, _label(token)
     rows = [line.split() for line in claims.read_text(encoding="utf-8").splitlines()] if claims.exists() else []
     rows = [row for row in rows if len(row) == 2]  # a line torn by a crash is no claim
     ever, today = [who for _, who in rows], [who for at, who in rows if float(at) > now() - 86400]
     free, per_day, per_token = limits()
-    if label != TRIAL and ever.count(label) >= per_token:
-        return SPENT
-    if len(today) >= per_day or (label == TRIAL and today.count(TRIAL) >= free):
-        return FULL
-    return None
+    left = per_day - len(today)
+    if label == TRIAL:
+        return {"today": max(0, min(left, free - today.count(TRIAL))), "token": None}
+    return {"today": max(0, left), "token": max(0, per_token - ever.count(label))}
 
 
 def claim(token: str | None, writer: str | None = None, prompt: str | None = None,
@@ -116,13 +118,14 @@ def claim(token: str | None, writer: str | None = None, prompt: str | None = Non
         return "That writing style is not on offer."
     if _on_stage:
         return "The robot is on stage. Try again in a few minutes."
-    # every start is counted, in a file so a restart does not reset it, and before anything paid: a visitor who leaves
-    # while the robot wakes has no show log but did start the GPU
-    claims = logs / "claims.txt"
-    if refusal := _limit_refusal(_label(token), claims):
-        return refusal
-    claims.parent.mkdir(parents=True, exist_ok=True)
-    with claims.open("a", encoding="utf-8") as f:
+    left = shows_left(token, logs)
+    if left["token"] == 0:
+        return SPENT
+    if left["today"] == 0:
+        return FULL
+    # counted before anything paid: a visitor who leaves while the robot wakes has no show log but did start the GPU
+    logs.mkdir(parents=True, exist_ok=True)
+    with (logs / CLAIMS).open("a", encoding="utf-8") as f:
         f.write(f"{now():.0f} {_label(token)}\n")
     _on_stage = True
     log.info("demo show started for token %s", _label(token))

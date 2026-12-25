@@ -320,6 +320,22 @@ def test_a_visitor_is_not_shown_the_exception_behind_a_failure(news, monkeypatch
     assert ask_news(TOKEN)["errors"] == [main.NEWS_FAILED]
 
 
+def test_a_visitor_sees_how_many_shows_are_left(server, monkeypatch):
+    def left(token):
+        return TestClient(main.app).get("/shows-left", headers={"X-Demo-Token": token}).json()
+
+    for name, value in (("FREE_SHOWS_PER_DAY", "1"), ("SHOWS_PER_DAY", "3"), ("SHOWS_PER_TOKEN", "5")):
+        monkeypatch.setenv(name, value)
+    free = demo.make_token(demo.TRIAL, 0)
+    assert (left(free), left(TOKEN), left("nope")) == ({"today": 1, "token": None}, {"today": 3, "token": 5}, {})
+    for token in (free, TOKEN):
+        assert demo.claim(token, logs=server[1]) is None
+        demo.release()
+    assert (left(free), left(TOKEN)) == ({"today": 0, "token": None}, {"today": 1, "token": 4})
+    monkeypatch.delenv("DEMO_MODE")
+    assert left(TOKEN) == {}
+
+
 def test_a_start_abandoned_while_the_robot_wakes_still_counts(server, monkeypatch):
     monkeypatch.setenv("SHOWS_PER_DAY", "1")
     monkeypatch.setattr(main, "make_stack", lambda *_: (_ for _ in ()).throw(ValueError("no writer")))
