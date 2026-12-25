@@ -732,7 +732,7 @@ export default function Home() {
                       (left.at_once ?? 1) > 1 && <p>Up to {left.at_once} people can watch at once, each with their own show.</p>
                     )}
                     <p>
-                      Each one runs on a paid GPU and counts even if you leave early, so please stay for the whole show. Short on
+                      Each show runs on a paid GPU and counts even if you leave early, so please stay to the end. Short on
                       time? Pick 3 bits.
                     </p>
                   </>
