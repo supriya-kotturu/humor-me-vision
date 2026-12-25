@@ -48,6 +48,10 @@ PROTECTED = _any(
     r"handicapped", r"autistic", r"autism", r"you people", r"you folks", r"your kind", r"those people", r"you guys' kind",
 )
 
+# Never a punchline: a hosted show played "a digital suicide note", which no other rule, here or in the LLM check, covers.
+SELF_HARM = _any(r"suicid(?:e|es|al)", r"self[- ]harm(?:s|ed|ing)?",
+                 r"kill(?:s|ed|ing)? (?:my|your|him|her|it|them|our)sel(?:f|ves)")
+
 # Always about a person's looks or body when said about somebody else.
 BODY_STRONG = _any(
     r"fat", r"fatty", r"obese", r"obesity", r"skinny", r"chubby", r"bald", r"balding", r"pregnant", r"belly", r"nose",
@@ -408,6 +412,8 @@ def _check(text: str, age: str, allow_caps: frozenset = frozenset(), allow_peopl
         words = _tokens(variant)
         if hit := next((w for w in blocklist if w in words), None):
             return Verdict(False, f"blocklist:{hit}")
+        if m := SELF_HARM.search(variant):
+            return Verdict(False, f"self_harm:{m.group()}")
         if m := PROTECTED.search(variant):
             return Verdict(False, f"protected_group:{m.group(0)}")
         if hit := _body_or_appearance(variant, about):

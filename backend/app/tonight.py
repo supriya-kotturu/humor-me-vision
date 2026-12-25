@@ -21,7 +21,8 @@ import xml.etree.ElementTree as ET
 
 from app import llm, safety
 
-DATA = pathlib.Path(__file__).resolve().parents[2] / "data" / "tonight"
+# TONIGHT_DIR moves the day's cache, for a host where only a volume survives a restart.
+DATA = pathlib.Path(os.environ.get("TONIGHT_DIR") or pathlib.Path(__file__).resolve().parents[2] / "data" / "tonight")
 NEWS_URL = "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en"
 MARKET_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500"
 USER_AGENT = "humor-me-tonight/1.0"

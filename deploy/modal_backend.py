@@ -37,12 +37,15 @@ image = modal.Image.from_dockerfile(
     "DEMO_MODE": "1",
     "JOKE_SOURCE": "llm",
     "JOKE_WRITER_PROVIDER": "ollama",
-    "JOKE_WRITERS": "qwen3:4b-instruct,humor-qwen3-S2e1D2",  # before and after training, for the visitor to compare
-    "JOKE_WRITER_MODEL": "humor-qwen3-S2e1D2",
+    "JOKE_WRITERS": "qwen3:4b-instruct,humor-qwen3-B,humor-qwen3-S2e1D2",  # the ones deploy/modal_writer.py installs
+    "JOKE_WRITER_MODEL": "humor-qwen3-B",  # the laptop's default
+    "MATERIAL": "everyday",  # a fresh everyday topic for each bit; without one the writer keeps returning to toasters
+    "DISTINCT_PICK": "1",
     "SAFETY_CHECK_PROVIDER": "anthropic",
     "SAFETY_CHECK_MODEL": "claude-haiku-5-5",
     "SAFETY_CHECK_THINKING": "off",
-    "TONIGHT": "0",
+    "TONIGHT": "1",
+    "TONIGHT_DIR": "/data/tonight",  # else every cold start pays for the day's news again
     "SESSIONS_DIR": "/data/sessions",  # Modal commits the volume in the background and once more when the container stops
     "DIRECTOR_SEED_DIR": "/data/seed",
     "BLOCKLIST_LOCAL": "/data/blocklist.local.txt",

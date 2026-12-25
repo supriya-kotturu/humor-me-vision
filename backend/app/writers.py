@@ -76,6 +76,12 @@ def resolve_pick(requested: bool | None) -> str:
     return distinct.DISTINCT if requested else distinct.UNIFORM
 
 
+def prompt_fields() -> dict:
+    """The picker's writing-style choices and defaults; needs no Ollama."""
+    return {"prompts": [{"id": p, "label": label} for p, label in PROMPT_CHOICES], "default_prompt": default_prompt(),
+            "distinct_default": distinct.pick_rule() == distinct.DISTINCT}
+
+
 def ollama_root() -> str:
     return (os.environ.get("OLLAMA_URL") or llm.OLLAMA_URL).rstrip("/").removesuffix("/v1")
 
@@ -89,9 +95,7 @@ def listing(http=generate._ollama_json) -> dict:
     """What the picker shows. Never raises: an unreachable Ollama lists every writer as not installed."""
     if not enabled():
         return {"enabled": False, "default": None, "writers": []}
-    out: dict = {"enabled": True, "default": default(),
-                 "prompts": [{"id": p, "label": label} for p, label in PROMPT_CHOICES], "default_prompt": default_prompt(),
-                 "distinct_default": distinct.pick_rule() == distinct.DISTINCT}
+    out: dict = {"enabled": True, "default": default(), **prompt_fields()}
     try:
         tags = http(f"{ollama_root()}/api/tags").get("models") or []
         have = {generate._tagged(n) for m in tags for n in (m.get("name", ""), m.get("model", "")) if n}

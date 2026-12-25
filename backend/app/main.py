@@ -6,7 +6,7 @@ import pathlib
 import secrets
 import types
 
-from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.bank import BankGenerator
@@ -54,6 +54,7 @@ seed_dir = pathlib.Path(os.environ["DIRECTOR_SEED_DIR"]) if os.environ.get("DIRE
 reaction_config = REACTION
 HEALTH_MIN = 0.99
 AUDIO_WAIT_S = 15.0  # the operator may be answering the browser's microphone prompt
+NEWS_FAILED = "Some of today's news could not be fetched."
 
 
 def get_tts():
@@ -117,10 +118,13 @@ async def get_writers() -> dict:
 
 
 @app.get("/tonight")
-async def get_tonight(refresh: bool = False) -> dict:
+async def get_tonight(refresh: bool = False, x_demo_token: str | None = Header(None)) -> dict:
     """Tonight's market line and gists for the pre-show panel (D-119). `enabled` false means the panel stays hidden."""
-    if demo.enabled() or not tonight.enabled():
+    visitor = demo.enabled()
+    # a fetch costs money (Claude calls): only for a token holder, who cannot force a second one in a day
+    if not tonight.enabled() or (visitor and demo.token_refusal(x_demo_token)):
         return {"enabled": False}
+    refresh = refresh and not visitor
     try:
         if refresh:
             result = await asyncio.to_thread(
@@ -129,17 +133,28 @@ async def get_tonight(refresh: bool = False) -> dict:
             result = await asyncio.to_thread(tonight_build)
     except Exception as e:  # noqa: BLE001 - no key or a dead provider: the show runs without tonight's context
         log.warning("tonight fetch failed: %s", e)
-        return {"enabled": True, "market": None, "gists": [], "errors": [f"{type(e).__name__}: {e}"[:200]]}
+        return {"enabled": True, "market": None, "gists": [],
+                "errors": [NEWS_FAILED if visitor else f"{type(e).__name__}: {e}"[:200]]}
+    errors = result["errors"]
+    if visitor and errors:  # exception text, which may name internal URLs or paths
+        log.warning("tonight fetch was partial: %s", errors)
+        errors = [NEWS_FAILED]
     return {"enabled": True, "date": result["date"], "market": result["market"], "gists": result["gists"],
-            "people": result.get("people", {}), "report": result["report"], "errors": result["errors"]}
+            "people": result.get("people", {}), "report": result["report"], "errors": errors}
 
 
 @app.post("/tonight/check")
-async def check_tonight(body: dict) -> dict:
+async def check_tonight(body: dict, x_demo_token: str | None = Header(None)) -> dict:
     facts = body.get("facts")
-    if demo.enabled() or not tonight.enabled() or not isinstance(facts, list):
+    visitor = demo.enabled()
+    if not tonight.enabled() or not isinstance(facts, list) or (visitor and demo.token_refusal(x_demo_token)):
         return {"verdicts": []}
-    return {"verdicts": await asyncio.to_thread(tonight_check_facts, [f for f in facts if isinstance(f, str)])}
+    verdicts = await asyncio.to_thread(tonight_check_facts, [f for f in facts if isinstance(f, str)])
+    for v in verdicts:
+        if visitor and v["reason"].startswith(("llm:error", "error:")):  # the reason quotes the exception
+            log.warning("safety check failed on a typed line: %s", v["reason"])
+            v["reason"] = "the safety check is not available"
+    return {"verdicts": verdicts}
 
 
 async def _release(ws: WebSocket, live: types.SimpleNamespace, reason: str | None = None) -> None:
@@ -388,7 +403,7 @@ async def session(ws: WebSocket) -> None:
     played: asyncio.Queue = asyncio.Queue()
     live = types.SimpleNamespace(source=None, recorder=None, late=False, health=None, log=None,
                                  clock=None, pauses=Pauses(), running=False,
-                                 face_budget=FaceBudget(), face_early=None, view_early=None)  # late: audio was asked for and ended
+                                 face_budget=FaceBudget(), face_asked=False, face_early=None, view_early=None)  # late: audio was asked for and ended
     show = None
     try:
         while True:  # keeps running while the show does, so keys and "played" are heard
@@ -424,8 +439,8 @@ async def session(ws: WebSocket) -> None:
                     await _release(ws, live, msg["reason"])
             elif msg["type"] in ("pause", "resume"):
                 await _pause(ws, live, msg["type"])
-            elif msg["type"] in ("face", "face_status") and demo.enabled():
-                continue  # the camera is never asked for, so nothing from it is logged
+            elif msg["type"] in ("face", "face_status") and demo.enabled() and not live.face_asked:
+                continue  # a visitor who did not turn smile tracking on has nothing from the camera logged
             elif msg["type"] == "face":
                 _log_face(live, msg)
             elif msg["type"] == "face_status":
@@ -447,10 +462,11 @@ async def session(ws: WebSocket) -> None:
             else:
                 code = msg.pop("code", None)
                 if demo.enabled():
-                    if refusal := demo.claim(code, msg.get("writer")):
+                    if refusal := demo.claim(code, msg.get("writer"), msg.get("prompt")):
                         await ws.send_json({"type": "error", "about": "start", "message": refusal})
                         continue
                     msg = demo.override(msg)
+                live.face_asked = msg["face"]["requested"]
                 live.late = False
                 live.log = None  # the previous show can no longer be rated
                 live.clock, live.pauses = None, Pauses()
