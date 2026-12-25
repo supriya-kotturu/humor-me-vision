@@ -276,14 +276,18 @@ export default function Home() {
           <h1>humor-me</h1>
           <p>
             {DEMO
-              ? "A robot comedian performs a few short bits. Turn your volume up (on a phone, silent mode off), then rate each bit with a tap or a key. Your ratings teach it for the next visitor."
+              ? "A nervous robot does stand-up, just for you. Turn your volume up and tell it what made you laugh: it learns from every show."
               : "A robot comedian that listens to the room. Pick a few settings, press Start, and it performs."}
           </p>
           {DEMO && (
-            <p className={styles.help}>
-              Turn on your camera and your smiles help too. We save your ratings, your choices, what you type and numbers from
-              your face, never video or sound of you.
-            </p>
+            <details className={styles.info}>
+              <summary>What we save</summary>
+              <ul>
+                <li>Your ratings, your picks, and your note about tonight if you add one</li>
+                <li>With your camera on: numbers for your smile, blinks and head turns</li>
+                <li>Never your video, and never your voice</li>
+              </ul>
+            </details>
           )}
         </header>
       )}
@@ -679,11 +683,10 @@ export default function Home() {
               </WriterPicker>
               <label className={styles.consent}>
                 <input type="checkbox" checked={!!setup.face} onChange={(e) => set({ face: e.target.checked })} />
-                Let the robot see me smile (optional, and it helps the most)
+                Let the robot see me smile (optional)
               </label>
               <p className={styles.help}>
-                It shows whether a smile matches the rating you give. Your video never leaves your browser; only numbers such as a
-                smile score are sent and saved. It doesn&apos;t change the jokes.
+                Your video stays on your device. We only keep numbers, like how big the smile was.
               </p>
               {setup.face && faceLimits}
             </section>
@@ -702,8 +705,8 @@ export default function Home() {
                       {typeof left.token === "number" && ` Your token has ${left.token} left in total.`}
                     </p>
                     <p>
-                      Pressing Start switches on a paid GPU and uses up one show, even if you leave early. Please enjoy it to the
-                      end and rate every bit: that is how the robot learns. Short on time? Pick 3 bits.
+                      Each one runs on a paid GPU and counts even if you leave early, so please stay for the whole show. Short on
+                      time? Pick 3 bits.
                     </p>
                   </>
                 )}
