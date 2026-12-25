@@ -723,7 +723,7 @@
   list-style: none;
 }
 .info summary::-webkit-details-marker { display: none; }
-.info summary::before { content: "i"; margin-right: 8px; font-weight: 700; }
+.info svg { width: 1.15em; height: 1.15em; margin-right: 7px; vertical-align: -0.22em; }
 .info ul { margin: 10px auto 0; padding-left: 1.2em; max-width: 26rem; text-align: left; line-height: 1.5; }
 .beforeStart {
   max-width: 34rem;
