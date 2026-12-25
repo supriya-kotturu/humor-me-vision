@@ -69,7 +69,7 @@ def test_no_file_exists_before_a_frame_and_the_wav_is_readable_without_close(tmp
     assert rec.start_at == pytest.approx(100.0 - 4096 / RATE)
 
 
-@pytest.mark.parametrize("bad", [b"", b"\x00", b"\x00" * (64 * 1024 + 2)])
+@pytest.mark.parametrize("bad", [b"", b"\x00", b"\x00" * (64 * 1024 + 2)], ids=["empty", "odd", "oversized"])
 def test_malformed_frames_are_refused_and_write_nothing(tmp_path, bad):
     rec = Recorder(tmp_path / "a.wav")
     with pytest.raises(ValueError):
