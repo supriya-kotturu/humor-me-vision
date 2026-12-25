@@ -13,7 +13,7 @@ PowerShell (Git Bash rewrites `/seed` into a Windows path). Once:
 To change the limits (shows a day on the plain link, shows a day in all, shows a token gets in its life), edit this secret on modal.com. The next container
 reads it: about 5 minutes after the last visitor leaves, with no deploy.
 
-    modal secret create humor-demo-limits FREE_SHOWS_PER_DAY=5 SHOWS_PER_DAY=15 SHOWS_PER_TOKEN=20
+    modal secret create humor-demo-limits FREE_SHOWS_PER_DAY=15 SHOWS_PER_DAY=15 SHOWS_PER_TOKEN=20
 
 The free show on the screen's plain address needs a token in the screen's NEXT_PUBLIC_TRIAL_TOKEN:
 

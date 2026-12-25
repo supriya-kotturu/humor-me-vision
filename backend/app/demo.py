@@ -87,7 +87,7 @@ def _label(token: str) -> str:
 def limits() -> tuple[int, int, int]:
     """(shows a day on the plain link, shows a day in all, shows a token gets in its life). The second bounds the bill."""
     return tuple(int(os.environ.get(name) or default) for name, default in
-                 (("FREE_SHOWS_PER_DAY", 5), ("SHOWS_PER_DAY", 15), ("SHOWS_PER_TOKEN", 20)))
+                 (("FREE_SHOWS_PER_DAY", 15), ("SHOWS_PER_DAY", 15), ("SHOWS_PER_TOKEN", 20)))
 
 
 def _limit_refusal(label: str, claims: pathlib.Path) -> str | None:
