@@ -6,7 +6,7 @@ import { useShow, type ShowSetup, type ShowState } from "./useShow";
 import { READOUT_SOURCE } from "./smileReadout";
 import { REACTIONS, isPauseKey, keyInput, ratingFor, reactionKeyFor, type Room } from "./reactionKeys";
 import Waveform from "./Waveform";
-import TonightPanel from "./TonightPanel";
+import TonightPanel, { TOKEN_SHAPE } from "./TonightPanel";
 import Lyrics from "./Lyrics";
 import FaceMonitor from "./FaceMonitor";
 import { FACE_LOST_TEXT, PRESENCE_TEXT } from "./monitorBars";
@@ -14,7 +14,7 @@ import ShowSummary from "./ShowSummary";
 import RoomStrip from "./RoomStrip";
 import WriterPicker, { type Writer } from "./WriterPicker";
 import { DEFAULT_PRESET, FACE_LIMITS, PRESETS, type Preset } from "./setupPresets";
-import { DEMO, REQUEST_URL, TRIAL_TOKEN, VIDEO_URL } from "./config";
+import { API, DEMO, REQUEST_URL, TRIAL_TOKEN, VIDEO_URL } from "./config";
 import styles from "./page.module.css";
 
 // [value the backend expects, what a first-time operator reads]
@@ -118,6 +118,22 @@ export default function Home() {
     setTokenFromLink(false);
     setSetup((s) => ({ ...s, code: "" }));
   }, [trialOver]);
+
+  // Asked again after every show; nothing is shown while it is unknown.
+  const [left, setLeft] = useState<{ today?: number; token?: number | null }>({});
+  const code = setup.code?.trim() ?? "";
+  useEffect(() => {
+    if (!DEMO || busy || !TOKEN_SHAPE.test(code)) return;
+    let current = true;
+    fetch(`${API}/shows-left`, { headers: { "X-Demo-Token": code } })
+      .then((r) => r.json())
+      .then((d) => current && setLeft(d))
+      .catch(() => {});
+    return () => {
+      current = false;
+      setLeft({});
+    };
+  }, [busy, code]);
 
   // Debug view (the Lines switch) also shows the face monitor; the hook draws and keeps landmarks only while it is on.
   useEffect(() => {
@@ -657,14 +673,36 @@ export default function Home() {
               </WriterPicker>
               <label className={styles.consent}>
                 <input type="checkbox" checked={!!setup.face} onChange={(e) => set({ face: e.target.checked })} />
-                Track my smile (optional)
+                Let the robot see me smile (optional, and it helps the most)
               </label>
               <p className={styles.help}>
-                The video never leaves your browser; only numbers such as a smile score are sent and saved. It does not change
-                the jokes.
+                It shows whether a smile matches the rating you give. Your video never leaves your browser; only numbers such as a
+                smile score are sent and saved. It doesn&apos;t change the jokes.
               </p>
               {setup.face && faceLimits}
             </section>
+            {left.today !== undefined && (
+              <div className={styles.beforeStart} role="status">
+                {left.today === 0 || left.token === 0 ? (
+                  <p>
+                    <strong>{left.token === 0 ? "Your token has no shows left." : "No shows left today."}</strong>
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      <strong>
+                        {left.today} {left.today === 1 ? "show" : "shows"} left today, shared by everyone.
+                      </strong>
+                      {typeof left.token === "number" && ` Your token has ${left.token} left in total.`}
+                    </p>
+                    <p>
+                      Pressing Start switches on a paid GPU and uses up one show, even if you leave early. Please enjoy it to the
+                      end and rate every bit: that is how the robot learns. Short on time? Pick 3 bits.
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
             <button type="submit" className={styles.go} disabled={!setup.code?.trim()}>
               {startLabel}
             </button>

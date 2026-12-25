@@ -141,6 +141,14 @@ async def _news(visitor: bool) -> dict:
     return result
 
 
+@app.get("/shows-left")
+async def shows_left(x_demo_token: str | None = Header(None)) -> dict:
+    """What the demo's Start button is about to use up. Empty for a bad token, and outside the demo."""
+    if not demo.enabled() or demo.token_refusal(x_demo_token):
+        return {}
+    return demo.shows_left(x_demo_token, sessions_dir)
+
+
 @app.get("/tonight")
 async def get_tonight(refresh: bool = False, x_demo_token: str | None = Header(None)) -> dict:
     """Tonight's market line and gists for the pre-show panel (D-119). `enabled` false means the panel stays hidden."""
