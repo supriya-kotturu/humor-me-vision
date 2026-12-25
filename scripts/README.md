@@ -6,6 +6,7 @@ Standalone tools that aren't part of the pipeline or the server.
 |---|---|---|
 | `pdf_to_md.py` | root `.venv` | Converts reference paper PDFs to markdown in `references/md/` so agents can read them |
 | `latency_probe.py` | `backend/.venv` | Measures LLM time-to-first-token and total time against `backend/.env` |
+| `deploy_probe.py` | `backend/.venv` | Step 0 numbers for the deploy: writer cold start and time per bit, Kokoro render speed and RAM |
 | `inspect_events.py` | root `.venv` | Eyeball checks on pipeline output: text before each laugh, act-out markers, set list. Prints transcript text locally; don't commit or share its output. |
 
 ## pdf_to_md.py
@@ -27,6 +28,17 @@ backend/.venv/Scripts/python scripts/latency_probe.py --runs 5
 Prints per-run TTFT and the median **warm** TTFT (the first run includes connection setup or
 model load). Compare providers by changing `backend/.env`. Target: well under 1 s, leaving
 room for TTS in the ~1 s budget.
+
+## deploy_probe.py
+
+```sh
+JOKE_WRITER_PROVIDER=ollama OLLAMA_URL=https://<app>.modal.run/v1 OLLAMA_API_KEY=<id>.<secret> \
+    python scripts/deploy_probe.py writer
+python scripts/deploy_probe.py voice
+```
+
+Reads the environment only, not `backend/.env`. Each number is printed beside its step 0 gate. The first
+`writer` request is a cold start only if the writer had scaled to zero.
 
 ## `sync_wiki.py`: publish docs/wiki to the GitHub wiki
 
