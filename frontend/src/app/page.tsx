@@ -50,7 +50,7 @@ export default function Home() {
   const {
     state, lyrics, analyser, start, room, reactionWindow, pressed, flash, notice, endStatus, rating, rate, react,
     paused, togglePause, writer, faceOn, faceStats, faceError, smileLine, summary, sendView,
-    monitor, faceView, landmarks, setMonitorOn, presence, faceMissing,
+    monitor, faceView, landmarks, setMonitorOn, presence, faceMissing, soundOff,
   } = useShow();
   const [setup, setSetup] = useState<ShowSetup>({
     venue: "bar",
@@ -69,7 +69,8 @@ export default function Home() {
   const [debug, setDebug] = useState(false); // the show screen's Lines switch; always off at Start
   const [confirming, setConfirming] = useState(false);
   const [tokenFromLink, setTokenFromLink] = useState(false);
-  const [writers, setWriters] = useState<[string, string][]>([]); // demo only; empty means no choice to offer
+  // Demo only. null until /writers settles, so its row can be held; empty means no choice to offer.
+  const [writers, setWriters] = useState<[string, string][] | null>(DEMO ? null : []);
   const busy = state === "connecting" || state === "speaking";
   // Display only; whether a press sends is decided in `react`. A simulated room opens windows too.
   const canReact = room === "live" && reactionWindow !== null;
@@ -81,19 +82,26 @@ export default function Home() {
     fetch(`${API}/writers`)
       .then((r) => r.json())
       .then((d: { enabled: boolean; default: string; writers: { model: string; label: string; installed: boolean }[] }) => {
-        if (!d.enabled) return;
+        if (!d.enabled) return setWriters([]);
         setWriters(d.writers.filter((w) => w.installed).map((w) => [w.model, w.label]));
         setSetup((s) => ({ ...s, writer: d.default }));
       })
-      .catch(() => {});
+      .catch(() => setWriters([]));
   }, []);
 
   // A shared link carries the token in the fragment, which browsers never send to a server.
+  // `hashchange` covers a link pasted into the tab that is already open, which does not reload the page.
   useEffect(() => {
-    const code = DEMO && new URLSearchParams(window.location.hash.slice(1)).get("code");
-    if (!code) return;
-    setSetup((s) => ({ ...s, code }));
-    setTokenFromLink(true);
+    if (!DEMO) return;
+    const readCode = () => {
+      const code = new URLSearchParams(window.location.hash.slice(1)).get("code");
+      if (!code) return;
+      setSetup((s) => ({ ...s, code }));
+      setTokenFromLink(true);
+    };
+    readCode();
+    window.addEventListener("hashchange", readCode);
+    return () => window.removeEventListener("hashchange", readCode);
   }, []);
 
   // Debug view (the Lines switch) also shows the face monitor; the hook draws and keeps landmarks only while it is on.
@@ -187,18 +195,21 @@ export default function Home() {
   // A linked token can be wrong or expired; the server's refusal then says "token". A busy stage does not.
   const askForToken = !tokenFromLink || notice.includes("token");
 
+  // A visitor is shown the writer's label, never a model id.
+  const writerName = DEMO ? writers?.find(([model]) => model === writer)?.[1] : writer;
+
   const ratingUp = rating === "ask" || rating === "saving";
   const showing = busy || ratingUp;
   const status = state === "done" && endStatus === "aborted" ? "The show ended early." : STATUS[state];
 
   return (
-    <main className={showing ? styles.stage : styles.setupStage}>
+    <main className={showing ? styles.stage : styles.setupStage} data-demo={DEMO || undefined}>
       {!showing && (
         <header className={styles.header}>
           <h1>humor-me</h1>
           <p>
             {DEMO
-              ? "A robot comedian performs three short bits. Turn your sound on, then rate each bit with a tap or a key. We save your ratings, but never use your camera or microphone."
+              ? "A robot comedian performs three short bits. Turn your sound on and turn off silent mode, then rate each bit with a tap or a key. We save your ratings, but never use your camera or microphone."
               : "A robot comedian that listens to the room. Pick a few settings, press Start, and it performs."}
           </p>
         </header>
@@ -279,7 +290,7 @@ export default function Home() {
             ["Mood", label(ENERGIES, setup.energy)],
             ["Ages", label(AGES, setup.age)],
             // The model actually speaking, as the server reports it (D-136), so a show on the wrong writer is caught on screen.
-            ...(writer ? [["Writer", writer] as [string, string]] : []),
+            ...(writerName ? [["Writer", writerName] as [string, string]] : []),
           ]}
         />
       )}
@@ -287,7 +298,12 @@ export default function Home() {
         // One fixed-size slot from "getting ready" to the last line, so the reaction buttons below never move.
         // Audience mode: no line text anywhere in the page, only the wave.
         <div className={debug ? styles.linesSlot : styles.lineSlot}>
-          {state === "speaking" ? (
+          {soundOff ? (
+            // In the lines' slot, so the buttons below don't move.
+            <p className={styles.line} role="alert">
+              Tap the screen to turn the sound on.
+            </p>
+          ) : state === "speaking" ? (
             debug && <Lyrics lyrics={lyrics} />
           ) : (
             <p className={styles.line} aria-live="polite">
@@ -325,8 +341,9 @@ export default function Home() {
         </p>
       )}
 
-      {/* After the show rating, not before: the smile chart could otherwise colour how the show is rated. */}
-      {state === "done" && !ratingUp && summary && <ShowSummary summary={summary} />}
+      {/* After the show rating, not before: the smile chart could otherwise colour how the show is rated. Not in the demo,
+          where ratings teach the robot nothing. */}
+      {!DEMO && state === "done" && !ratingUp && summary && <ShowSummary summary={summary} />}
 
       {busy ? (
         <section className={styles.panel} aria-label="Reactions">
@@ -470,7 +487,17 @@ export default function Home() {
               </label>
               {roomChoices}
               {/* Last, because it can arrive late and must not move the fields above. */}
-              {writers.length > 0 && choice("writer", "Joke writer", writers)}
+              {writers === null ? (
+                // Same shape as the choice that replaces it, so Start doesn't move when the list arrives.
+                <fieldset className={styles.choice}>
+                  <legend>Joke writer</legend>
+                  <div className={styles.chips}>
+                    <span className={styles.chip}>waking the robot...</span>
+                  </div>
+                </fieldset>
+              ) : (
+                writers.length > 0 && choice("writer", "Joke writer", writers)
+              )}
             </section>
             <button type="submit" className={styles.go} disabled={!setup.code?.trim()}>
               {startLabel}
