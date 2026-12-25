@@ -69,13 +69,23 @@ export default function Home() {
   const [debug, setDebug] = useState(false); // the show screen's Lines switch; always off at Start
   const [confirming, setConfirming] = useState(false);
   const [tokenFromLink, setTokenFromLink] = useState(false);
+  const [writers, setWriters] = useState<[string, string][]>([]); // demo only; empty means no choice to offer
   const busy = state === "connecting" || state === "speaking";
   // Display only; whether a press sends is decided in `react`. A simulated room opens windows too.
   const canReact = room === "live" && reactionWindow !== null;
 
-  // The demo backend sleeps between visitors, so start waking it while the form is being filled in.
+  // The demo backend sleeps between visitors, so this request also wakes it while the form is being filled in. Start
+  // never waits for it: without a reply the server's default writer performs.
   useEffect(() => {
-    if (DEMO) fetch(`${API}/health`, { mode: "no-cors" }).catch(() => {});
+    if (!DEMO) return;
+    fetch(`${API}/writers`)
+      .then((r) => r.json())
+      .then((d: { enabled: boolean; default: string; writers: { model: string; label: string; installed: boolean }[] }) => {
+        if (!d.enabled) return;
+        setWriters(d.writers.filter((w) => w.installed).map((w) => [w.model, w.label]));
+        setSetup((s) => ({ ...s, writer: d.default }));
+      })
+      .catch(() => {});
   }, []);
 
   // A shared link carries the token in the fragment, which browsers never send to a server.
@@ -151,7 +161,7 @@ export default function Home() {
   const faceStale = preset === "face" && !setup.face; // launch() cleared the camera but kept the preset
 
   // A row of buttons rather than a dropdown, so every option is visible at once.
-  const choice = (name: "venue" | "energy" | "age", text: string, options: [string, string][]) => (
+  const choice = (name: "venue" | "energy" | "age" | "writer", text: string, options: [string, string][]) => (
     <fieldset className={styles.choice}>
       <legend>{text}</legend>
       <div className={styles.chips}>
@@ -459,6 +469,8 @@ export default function Home() {
                 />
               </label>
               {roomChoices}
+              {/* Last, because it can arrive late and must not move the fields above. */}
+              {writers.length > 0 && choice("writer", "Joke writer", writers)}
             </section>
             <button type="submit" className={styles.go} disabled={!setup.code?.trim()}>
               {startLabel}
