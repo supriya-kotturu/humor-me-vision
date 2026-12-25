@@ -136,7 +136,7 @@ export default function TonightPanel({ bits, onChange, token = "" }: Props) {
           </button>
         )}
       </div>
-      {DEMO && <span>Your line is checked when the show starts, and left out if it isn&apos;t safe to joke about.</span>}
+      {DEMO && <span>The robot may joke about this. We check it first, and keep it with the show.</span>}
       {verdict && <span role="status">{verdict}</span>}
       {!DEMO && (data.gists?.length ?? 0) > MAX_GISTS && <span>Tick up to {MAX_GISTS}.</span>}
       {!DEMO && (

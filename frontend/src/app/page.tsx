@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useShow, type ShowSetup, type ShowState } from "./useShow";
@@ -15,6 +16,10 @@ import RoomStrip from "./RoomStrip";
 import WriterPicker, { type Writer } from "./WriterPicker";
 import { DEFAULT_PRESET, FACE_LIMITS, PRESETS, type Preset } from "./setupPresets";
 import { API, DEMO, REQUEST_URL, TRIAL_TOKEN, VIDEO_URL } from "./config";
+import InfoIcon from "./icons/InfoIcon";
+import PauseIcon from "./icons/PauseIcon";
+import PlayIcon from "./icons/PlayIcon";
+import robot from "./icon.svg";
 import styles from "./page.module.css";
 
 // [value the backend expects, what a first-time operator reads]
@@ -49,7 +54,7 @@ const STATUS: Record<ShowState, string> = {
 };
 
 // A visitor is a one-person live room on their own device: no recording, one rating per bit, camera only if asked for.
-const DEMO_SETUP: Partial<ShowSetup> = { operator: "visitor", room: "live", bits: 5, face: false, rateLines: false };
+const DEMO_SETUP: Partial<ShowSetup> = { operator: "visitor", room: "live", bits: 5, face: false, rateLines: false, code: TRIAL_TOKEN };
 
 export default function Home() {
   const {
@@ -74,7 +79,7 @@ export default function Home() {
   const [preset, setPreset] = useState<Preset>(DEFAULT_PRESET);
   const [debug, setDebug] = useState(false); // the show screen's Lines switch; always off at Start
   const [confirming, setConfirming] = useState(false);
-  const [tokenFromLink, setTokenFromLink] = useState(false);
+  const [tokenFromLink, setTokenFromLink] = useState(!!TRIAL_TOKEN); // so the page never opens on "you need a token"
   const [trialUsed, setTrialUsed] = useState(false);
   const [writers, setWriters] = useState<Writer[]>([]); // demo only, for the writer's label on the show screen
   const busy = state === "connecting" || state === "speaking";
@@ -94,9 +99,8 @@ export default function Home() {
       }
       const code = linked ?? sessionStorage.getItem("code") ?? (localStorage.getItem(TRIAL_USED) ? "" : TRIAL_TOKEN);
       setTrialUsed(!!localStorage.getItem(TRIAL_USED));
-      if (!code) return;
       setSetup((s) => ({ ...s, code }));
-      setTokenFromLink(true);
+      setTokenFromLink(!!code);
     };
     readCode();
     window.addEventListener("hashchange", readCode);
@@ -120,12 +124,12 @@ export default function Home() {
   }, [trialOver]);
 
   // Asked again after every show; nothing is shown while it is unknown.
-  const [left, setLeft] = useState<{ today?: number; token?: number | null }>({});
+  const [left, setLeft] = useState<{ today?: number; token?: number | null; per_token?: number }>({});
   const code = setup.code?.trim() ?? "";
   useEffect(() => {
-    if (!DEMO || busy || !TOKEN_SHAPE.test(code)) return;
+    if (!DEMO || busy) return;
     let current = true;
-    fetch(`${API}/shows-left`, { headers: { "X-Demo-Token": code } })
+    fetch(`${API}/shows-left`, { headers: TOKEN_SHAPE.test(code) ? { "X-Demo-Token": code } : {} })
       .then((r) => r.json())
       .then((d) => current && setLeft(d))
       .catch(() => {});
@@ -273,12 +277,28 @@ export default function Home() {
     <main className={showing ? styles.stage : styles.setupStage} data-demo={DEMO || undefined}>
       {!showing && (
         <header className={styles.header}>
-          <h1>humor-me</h1>
+          <h1>
+            {DEMO && <Image className={styles.robot} src={robot} alt="" unoptimized priority />}
+            humor-me
+          </h1>
           <p>
             {DEMO
-              ? "A robot comedian performs a few short bits. Turn your sound on and turn off silent mode, then rate each bit with a tap or a key. We save your ratings, which teach the robot for the next visitor, and what you pick or type. We never use your microphone, and your camera only if you turn it on."
+              ? "A nervous robot does stand-up, just for you. Turn your volume up and tell it what made you laugh: it learns from every show."
               : "A robot comedian that listens to the room. Pick a few settings, press Start, and it performs."}
           </p>
+          {DEMO && (
+            <details className={styles.info}>
+              <summary>
+                <InfoIcon />
+                What we save
+              </summary>
+              <ul>
+                <li>Your ratings, your picks, and your note about tonight if you add one</li>
+                <li>With your camera on: numbers for your smile, blinks and head turns</li>
+                <li>Never your video</li>
+              </ul>
+            </details>
+          )}
         </header>
       )}
       {/* Debug drops the wave: the lines are what the operator is reading, and both at once is too much. */}
@@ -299,9 +319,7 @@ export default function Home() {
           onMouseDown={(e) => e.preventDefault()}
           onClick={togglePause}
         >
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            {paused ? <path d="M8 5v14l11-7z" fill="currentColor" /> : <path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor" />}
-          </svg>
+          {paused ? <PlayIcon /> : <PauseIcon />}
         </button>
       )}
       {busy && (
@@ -621,9 +639,7 @@ export default function Home() {
             <section className={styles.step}>
               {askForToken && (
                 <p className={styles.help}>
-                  {trialUsed
-                    ? "That was your free show. Each one runs on a paid GPU, so another needs a token."
-                    : "Each show runs on a paid GPU, so the live demo needs a token."}{" "}
+                  {trialUsed ? "That was your free show, thanks for watching!" : "You need a token to play."}{" "}
                   {VIDEO_URL && (
                     <>
                       <a href={VIDEO_URL} target="_blank" rel="noopener noreferrer">
@@ -632,11 +648,12 @@ export default function Home() {
                       .{" "}
                     </>
                   )}
-                  {REQUEST_URL && "Request a token below; tokens last 7 days."}
+                  {REQUEST_URL &&
+                    `${trialUsed ? "Want more?" : ""} Ask for a token below: ${left.per_token ? `${left.per_token} shows, ` : ""}good for 7 days.`}
                 </p>
               )}
               {onTrial && !askForToken ? (
-                <p className={styles.help}>You get one free show, no token needed.</p>
+                <p className={styles.help}>This one&apos;s on us: you get one free show, no token needed.</p>
               ) : (
                 <label className={styles.field}>
                   <span>Demo token</span>
@@ -671,15 +688,18 @@ export default function Home() {
                   <TonightPanel bits={setup.bits} token={setup.code} onChange={(tonight) => set({ tonight })} />
                 </div>
               </WriterPicker>
-              <label className={styles.consent}>
-                <input type="checkbox" checked={!!setup.face} onChange={(e) => set({ face: e.target.checked })} />
-                Let the robot see me smile (optional, and it helps the most)
-              </label>
-              <p className={styles.help}>
-                It shows whether a smile matches the rating you give. Your video never leaves your browser; only numbers such as a
-                smile score are sent and saved. It doesn&apos;t change the jokes.
-              </p>
-              {setup.face && faceLimits}
+              <div className={styles.smile}>
+                <p>
+                  <strong>Smile for the robot?</strong> It can&apos;t hear you laugh. Turn on your camera and help us find out if a
+                  smile says as much as a rating. At the end, you&apos;ll see when you smiled.
+                </p>
+                <label className={styles.consent}>
+                  <input type="checkbox" checked={!!setup.face} onChange={(e) => set({ face: e.target.checked })} />
+                  Yes, use my camera
+                </label>
+                <p className={styles.help}>Your video stays on your device. We only keep numbers.</p>
+                {setup.face && faceLimits}
+              </div>
             </section>
             {left.today !== undefined && (
               <div className={styles.beforeStart} role="status">
@@ -696,8 +716,8 @@ export default function Home() {
                       {typeof left.token === "number" && ` Your token has ${left.token} left in total.`}
                     </p>
                     <p>
-                      Pressing Start switches on a paid GPU and uses up one show, even if you leave early. Please enjoy it to the
-                      end and rate every bit: that is how the robot learns. Short on time? Pick 3 bits.
+                      Each one runs on a paid GPU and counts even if you leave early, so please stay for the whole show. Short on
+                      time? Pick 3 bits.
                     </p>
                   </>
                 )}

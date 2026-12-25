@@ -327,11 +327,12 @@ def test_a_visitor_sees_how_many_shows_are_left(server, monkeypatch):
     for name, value in (("FREE_SHOWS_PER_DAY", "1"), ("SHOWS_PER_DAY", "3"), ("SHOWS_PER_TOKEN", "5")):
         monkeypatch.setenv(name, value)
     free = demo.make_token(demo.TRIAL, 0)
-    assert (left(free), left(TOKEN), left("nope")) == ({"today": 1, "token": None}, {"today": 3, "token": 5}, {})
+    plain = {"today": 1, "token": None, "per_token": 5}
+    assert (left(free), left("nope"), left(TOKEN)) == (plain, plain, {"today": 3, "token": 5, "per_token": 5})
     for token in (free, TOKEN):
         assert demo.claim(token, logs=server[1]) is None
         demo.release()
-    assert (left(free), left(TOKEN)) == ({"today": 0, "token": None}, {"today": 1, "token": 4})
+    assert (left(free), left(TOKEN)) == ({**plain, "today": 0}, {"today": 1, "token": 4, "per_token": 5})
     monkeypatch.delenv("DEMO_MODE")
     assert left(TOKEN) == {}
 
