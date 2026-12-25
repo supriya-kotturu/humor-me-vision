@@ -276,9 +276,15 @@ export default function Home() {
           <h1>humor-me</h1>
           <p>
             {DEMO
-              ? "A robot comedian performs a few short bits. Turn your sound on and turn off silent mode, then rate each bit with a tap or a key. We save your ratings, which teach the robot for the next visitor, and what you pick or type. We never use your microphone, and your camera only if you turn it on."
+              ? "A robot comedian performs a few short bits. Turn your volume up (on a phone, silent mode off), then rate each bit with a tap or a key. Your ratings teach it for the next visitor."
               : "A robot comedian that listens to the room. Pick a few settings, press Start, and it performs."}
           </p>
+          {DEMO && (
+            <p className={styles.help}>
+              Turn on your camera and your smiles help too. We save your ratings, your choices, what you type and numbers from
+              your face, never video or sound of you.
+            </p>
+          )}
         </header>
       )}
       {/* Debug drops the wave: the lines are what the operator is reading, and both at once is too much. */}
