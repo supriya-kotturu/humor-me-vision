@@ -19,11 +19,11 @@ export type WriterChoice = { writer?: string; prompt?: string; distinct?: boolea
 // Which local model writes tonight's jokes (D-127), which writer version it runs and whether the show picks the most
 // different thread (D-129). Renders nothing when the backend has no local writer or cannot be reached: the show then
 // starts with the server's own defaults.
-// In the demo, `children` sit between the writer and the rest, which folds under "More options"; the writer's row and that
-// fold are held while the list loads, so nothing below moves when it arrives. The request also wakes the sleeping backend.
-type Props = { onChange: (choice: WriterChoice) => void; onList?: (writers: Writer[]) => void; children?: ReactNode };
+// In the demo, `children` sit between the writer and the rest, which folds under "More options" with `more`. The writer's
+// row is held while the list loads, so nothing below moves when it arrives. The request also wakes the sleeping backend.
+type Props = { onChange: (choice: WriterChoice) => void; onList?: (writers: Writer[]) => void; children?: ReactNode; more?: ReactNode };
 
-export default function WriterPicker({ onChange, onList, children }: Props) {
+export default function WriterPicker({ onChange, onList, children, more }: Props) {
   const [data, setData] = useState<Listing | null>(null);
   const [loading, setLoading] = useState(true);
   const [value, setValue] = useState("");
@@ -129,12 +129,11 @@ export default function WriterPicker({ onChange, onList, children }: Props) {
       <>
         {picker}
         {children}
-        {(loading || style) && (
-          <details className={styles.more}>
-            <summary>More options</summary>
-            {style}
-          </details>
-        )}
+        <details className={styles.more}>
+          <summary>More options</summary>
+          {style}
+          {more}
+        </details>
       </>
     );
   if (!data) return null;

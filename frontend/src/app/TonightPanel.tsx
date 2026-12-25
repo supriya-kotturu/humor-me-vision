@@ -60,7 +60,7 @@ export default function TonightPanel({ bits, onChange, token = "" }: Props) {
     if (!fact.trim()) return;
     fetch(`${API}/tonight/check`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...(key ? { "X-Demo-Token": key } : {}) },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ facts: [fact.trim()] }),
     })
       .then((r) => r.json())
@@ -122,17 +122,18 @@ export default function TonightPanel({ bits, onChange, token = "" }: Props) {
             setFact(e.target.value);
             setVerdict("");
           }}
-          // The demo has no confirm step, so Enter here would start a show before the line was checked.
+          // The demo has no confirm step, so Enter here would start a show.
           onKeyDown={(e) => {
-            if (!DEMO || e.key !== "Enter") return;
-            e.preventDefault();
-            check();
+            if (DEMO && e.key === "Enter") e.preventDefault();
           }}
         />
-        <button type="button" className={styles.start} onClick={check} disabled={!fact.trim()}>
-          Is it OK?
-        </button>
+        {!DEMO && (
+          <button type="button" className={styles.start} onClick={check} disabled={!fact.trim()}>
+            Is it OK?
+          </button>
+        )}
       </div>
+      {DEMO && <span>Your line is checked when the show starts, and left out if it isn&apos;t safe to joke about.</span>}
       {verdict && <span role="status">{verdict}</span>}
       {!DEMO && (
         <button type="button" className={styles.start} onClick={() => load(true)} disabled={loading}>

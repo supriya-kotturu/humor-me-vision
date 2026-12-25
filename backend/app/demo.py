@@ -3,8 +3,10 @@ The show log keeps the line a visitor types for the news, and numbers from their
 Settings are read when used, so with DEMO_MODE unset none of this changes anything."""
 import hashlib
 import hmac
+import json
 import logging
 import os
+import pathlib
 import re
 from time import time as now
 
@@ -13,8 +15,11 @@ from fastapi import HTTPException
 from app import writers
 
 LABELS = {"qwen3:4b-instruct": "Before training", "humor-qwen3-B": "Trained to be funnier",  # plain words for visitors
-          "humor-qwen3-S2e1D2": "Trained on everyday topics"}
+          "humor-qwen3-S2e1D2": "Trained on everyday topics, then to be funnier"}
 MAX_SHOW_S = 900  # a paused or silent tab must not hold the one slot for ever (judgment call, not measured)
+TRIAL = "trial"  # the label of the token built into the public page
+SPENT = "This token has no shows left. If you're interested in the project or want to hire its creator, reach out for a new one."
+FULL = "That's all the shows for today. If you're interested in the project or want to hire its creator, reach out."
 MIN_SECRET_CHARS = 32  # anyone holding a token can guess a weak secret offline
 LABEL = r"[a-z0-9-]{1,32}"
 TOKEN = re.compile(rf"({LABEL})\.([0-9]{{1,12}})\.([0-9a-f]{{64}})")  # label, expiry (unix s, 0 = never), HMAC
@@ -76,7 +81,38 @@ def token_refusal(token: str | None) -> str | None:
     return None
 
 
-def claim(token: str | None, writer: str | None = None, prompt: str | None = None) -> str | None:
+def _label(token: str) -> str:
+    return token.split(".")[0]
+
+
+def limits() -> tuple[int, int, int]:
+    """(shows a day on the plain link, shows a day in all, shows a token gets in its life). The second bounds the bill."""
+    return tuple(int(os.environ.get(name) or default) for name, default in
+                 (("FREE_SHOWS_PER_DAY", 5), ("SHOWS_PER_DAY", 15), ("SHOWS_PER_TOKEN", 20)))
+
+
+def _limit_refusal(label: str, logs: pathlib.Path) -> str | None:
+    """Counted from the show logs, so a restart does not reset it. A day is the last 24 hours."""
+    ever, today = [], []
+    for path in logs.glob("*.jsonl"):
+        try:
+            with path.open(encoding="utf-8") as f:
+                first = json.loads(f.readline())
+            ever.append(first["operator"])
+            if first["at"] > now() - 86400:
+                today.append(first["operator"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue  # a corrupt log is no show to count
+    free, per_day, per_token = limits()
+    if label != TRIAL and ever.count(label) >= per_token:
+        return SPENT
+    if len(today) >= per_day or (label == TRIAL and today.count(TRIAL) >= free):
+        return FULL
+    return None
+
+
+def claim(token: str | None, writer: str | None = None, prompt: str | None = None,
+          *, logs: pathlib.Path) -> str | None:
     """Takes the one show slot and returns None, or returns why not. Not async, so nothing can run between the check
     and the claim."""
     global _on_stage
@@ -88,8 +124,10 @@ def claim(token: str | None, writer: str | None = None, prompt: str | None = Non
         return "That writing style is not on offer."
     if _on_stage:
         return "The robot is on stage. Try again in a few minutes."
+    if refusal := _limit_refusal(_label(token), logs):
+        return refusal
     _on_stage = True
-    log.info("demo show started for token %s", token.split(".")[0])
+    log.info("demo show started for token %s", _label(token))
     return None
 
 
@@ -98,7 +136,8 @@ def release() -> None:
     _on_stage = False
 
 
-def override(start: dict) -> dict:
-    """What a visitor's browser is not trusted with: no recording, and no sim room, which would skip the slur list a
-    live room cannot start without. News, writing style and smile tracking are theirs to choose."""
-    return {**start, "room": "live", "consent": False, "operator": "visitor"}
+def override(start: dict, token: str) -> dict:
+    """What a visitor's browser is not trusted with: recording sound, the name in the log, and a sim room, which would
+    collect no ratings. The rest is theirs to choose. The name is the token's label, which the limits count and
+    which tells our own checks ("...-test") apart: those must not teach the robot (`main.past_sessions`)."""
+    return {**start, "room": "live", "consent": False, "operator": _label(token)}

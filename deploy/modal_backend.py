@@ -10,6 +10,18 @@ PowerShell (Git Bash rewrites `/seed` into a Windows path). Once:
     modal volume put humor-demo-data <path to blocklist.local.txt> /blocklist.local.txt
     modal secret create humor-demo DEMO_SECRET=... ANTHROPIC_API_KEY=... OLLAMA_URL=<writer URL>/v1 OLLAMA_API_KEY=... ALLOWED_ORIGINS=https://<the screen>
 
+To change the limits (shows a day on the plain link, shows a day in all, shows a token gets in its life), edit this secret on modal.com. The next container
+reads it: about 5 minutes after the last visitor leaves, with no deploy.
+
+    modal secret create humor-demo-limits FREE_SHOWS_PER_DAY=5 SHOWS_PER_DAY=15 SHOWS_PER_TOKEN=20
+
+The free show on the screen's plain address needs a token in the screen's NEXT_PUBLIC_TRIAL_TOKEN:
+
+    backend/.venv/Scripts/python scripts/demo_token.py trial --never
+
+Hosted shows from before D-150 are in /sessions, mostly scripted checks with made-up ratings, and teach nothing. Copy a real
+one into /visitors to make it count.
+
 Then, and after every change:
 
     modal deploy deploy/modal_backend.py
@@ -46,7 +58,7 @@ image = modal.Image.from_dockerfile(
     "SAFETY_CHECK_THINKING": "off",
     "TONIGHT": "1",
     "TONIGHT_DIR": "/data/tonight",  # else every cold start pays for the day's news again
-    "SESSIONS_DIR": "/data/sessions",  # Modal commits the volume in the background and once more when the container stops
+    "SESSIONS_DIR": "/data/visitors",  # visitors' shows, which teach the director (D-150). Modal commits the volume in the background and once more when the container stops
     "DIRECTOR_SEED_DIR": "/data/seed",
     "BLOCKLIST_LOCAL": "/data/blocklist.local.txt",
 })
@@ -55,8 +67,9 @@ image = modal.Image.from_dockerfile(
 # One container, because the one-show slot lives in the process; concurrent inputs, so a second visitor reaches it and
 # is told the robot is busy. A websocket is one input: the timeout covers writer warm-up (300 s), the longest show
 # (demo.MAX_SHOW_S) and the rating. cpu, memory and scaledown_window are judgment calls, not measured.
-@app.function(image=image, volumes={"/data": volume}, secrets=[modal.Secret.from_name("humor-demo")], cpu=2.0,
-              memory=3072, max_containers=1, scaledown_window=300, timeout=1800)
+@app.function(image=image, volumes={"/data": volume}, cpu=2.0, memory=3072,
+              secrets=[modal.Secret.from_name("humor-demo"), modal.Secret.from_name("humor-demo-limits")],
+              max_containers=1, scaledown_window=300, timeout=1800)
 @modal.concurrent(max_inputs=100)
 @modal.web_server(PORT, startup_timeout=180)  # the port opens only after the voice has loaded
 def serve():

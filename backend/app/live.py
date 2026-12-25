@@ -135,9 +135,9 @@ class BankOnlySafety:
         return Verdict(True, None) if text in self.allowed else Verdict(False, "not in the hand-written bank")
 
 
-def load_sessions(directory: pathlib.Path) -> list[list[dict]]:
+def load_sessions(directory: pathlib.Path, skip_corrupt: bool = False) -> list[list[dict]]:
     """Every schema 1 or 2 log in `directory`. Old demo logs (`schema: 0`) are skipped; anything else unreadable raises,
-    so a corrupt log fails the start instead of quietly changing what the director learned."""
+    so a corrupt log fails the start instead of quietly changing what the director learned. `skip_corrupt` warns instead."""
     sessions = []
     for path in sorted(directory.glob("*.jsonl")):
         first = path.read_bytes().split(b"\n", 1)[0]
@@ -146,7 +146,13 @@ def load_sessions(directory: pathlib.Path) -> list[list[dict]]:
                 continue
         except (ValueError, AttributeError):
             pass  # not a demo row: read_session decides whether it is valid
-        rows = read_session(path)
+        try:
+            rows = read_session(path)
+        except ValueError:
+            if not skip_corrupt:
+                raise
+            log.warning("skipped the corrupt log %s", path.name, exc_info=True)
+            continue
         if rows:
             sessions.append(rows)
     return sessions

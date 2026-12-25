@@ -33,7 +33,8 @@ log = logging.getLogger(__name__)
 async def lifespan(_: FastAPI):
     demo.require_secret()
     if demo.enabled():
-        writers.offered()  # a typo in JOKE_WRITERS stops the boot, not a visitor's show
+        demo.limits()
+        writers.offered()  # a typo in these or JOKE_WRITERS stops the boot, not a visitor's show
         # load the voice now, or the first visitor waits for it
         await asyncio.to_thread(lambda: get_tts().synthesize("Ready."))
     yield
@@ -47,9 +48,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(face_check_router, dependencies=[Depends(demo.hide)])
+news_lock = asyncio.Lock()  # visitors who arrive before the day's news is cached share one paid fetch
 tts_engine = None  # loading Kokoro takes seconds, so the first show pays for it, not server start
 sessions_dir = pathlib.Path(os.environ.get("SESSIONS_DIR") or SESSIONS)  # where this show's log goes
-# Where the director and the cache learn from. A separate folder freezes them; unset, it is sessions_dir.
+# Read-only earlier shows the director learns from on top of sessions_dir: the hosted demo starts from the laptop's.
 seed_dir = pathlib.Path(os.environ["DIRECTOR_SEED_DIR"]) if os.environ.get("DIRECTOR_SEED_DIR") else None
 reaction_config = REACTION
 HEALTH_MIN = 0.99
@@ -65,6 +67,15 @@ def get_tts():
 
         tts_engine = SerialTTS(KokoroTTS())
     return tts_engine
+
+
+def past_sessions() -> list[list[dict]]:
+    """Every earlier show, for the director and the topics already used. With a seed (the demo) that is the seed plus the
+    visitors' shows, without our own checks; one corrupt visitor log must not close the demo for everyone."""
+    if seed_dir is None:
+        return load_sessions(sessions_dir)
+    hosted = load_sessions(sessions_dir, skip_corrupt=True)
+    return load_sessions(seed_dir) + [rows for rows in hosted if not rows[0]["operator"].endswith("-test")]
 
 
 def make_stack(room: str, writer: str | None = None, prompt: str | None = None):
@@ -131,7 +142,8 @@ async def get_tonight(refresh: bool = False, x_demo_token: str | None = Header(N
             result = await asyncio.to_thread(
                 tonight.load_or_build, lambda: tonight.build(tonight.http_get, *tonight_clients()), refresh=True)
         else:
-            result = await asyncio.to_thread(tonight_build)
+            async with news_lock:
+                result = await asyncio.to_thread(tonight_build)
     except Exception as e:  # noqa: BLE001 - no key or a dead provider: the show runs without tonight's context
         log.warning("tonight fetch failed: %s", e)
         return {"enabled": True, "market": None, "gists": [],
@@ -144,18 +156,12 @@ async def get_tonight(refresh: bool = False, x_demo_token: str | None = Header(N
             "people": result.get("people", {}), "report": result["report"], "errors": errors}
 
 
-@app.post("/tonight/check")
-async def check_tonight(body: dict, x_demo_token: str | None = Header(None)) -> dict:
+@app.post("/tonight/check", dependencies=[Depends(demo.hide)])  # paid, and no show limit covers it: a visitor's line is checked at Start
+async def check_tonight(body: dict) -> dict:
     facts = body.get("facts")
-    visitor = demo.enabled()
-    if not tonight.enabled() or not isinstance(facts, list) or (visitor and demo.token_refusal(x_demo_token)):
+    if not tonight.enabled() or not isinstance(facts, list):
         return {"verdicts": []}
-    verdicts = await asyncio.to_thread(tonight_check_facts, [f for f in facts if isinstance(f, str)])
-    for v in verdicts:
-        if visitor and v["reason"].startswith(("llm:error", "error:")):  # the reason quotes the exception
-            log.warning("safety check failed on a typed line: %s", v["reason"])
-            v["reason"] = "the safety check is not available"
-    return {"verdicts": verdicts}
+    return {"verdicts": await asyncio.to_thread(tonight_check_facts, [f for f in facts if isinstance(f, str)])}
 
 
 async def _release(ws: WebSocket, live: types.SimpleNamespace, reason: str | None = None) -> None:
@@ -320,7 +326,7 @@ def _log_view(live: types.SimpleNamespace, msg: dict) -> None:
 async def _show(ws: WebSocket, msg: dict, played: asyncio.Queue, live: types.SimpleNamespace) -> None:
     seed = secrets.randbits(32)  # the director's seed, logged as policy.seed; selector and sim draw their own
     try:
-        sessions, sha, tts = await asyncio.gather(asyncio.to_thread(load_sessions, seed_dir or sessions_dir),
+        sessions, sha, tts = await asyncio.gather(asyncio.to_thread(past_sessions),
                                                   asyncio.to_thread(git_sha), asyncio.to_thread(get_tts))
         director = load_director(sessions, seed=seed)
         # Before the microphone and the log: a writer that cannot load stops the show here, not after show_start
@@ -471,10 +477,10 @@ async def session(ws: WebSocket) -> None:
             else:
                 code = msg.pop("code", None)
                 if demo.enabled():
-                    if refusal := demo.claim(code, msg.get("writer"), msg.get("prompt")):
+                    if refusal := demo.claim(code, msg.get("writer"), msg.get("prompt"), logs=sessions_dir):
                         await ws.send_json({"type": "error", "about": "start", "message": refusal})
                         continue
-                    msg = demo.override(msg)
+                    msg = demo.override(msg, code)
                 live.face_asked = msg["face"]["requested"]
                 live.late = False
                 live.log = None  # the previous show can no longer be rated

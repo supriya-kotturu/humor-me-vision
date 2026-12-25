@@ -16,7 +16,8 @@ from app import demo  # noqa: E402
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("label", help="who it is for; it appears in server logs, so use e.g. prof-1, not a person's name")
+    ap.add_argument("label", help="who it is for; it appears in server logs, so use e.g. prof-1, not a person's name. "
+                    "Shows are counted per label, so a new token for someone who used theirs up needs a new label")
     life = ap.add_mutually_exclusive_group()
     life.add_argument("--days", type=float, help="lifetime (default 7)")
     life.add_argument("--never", action="store_true", help="no expiry")

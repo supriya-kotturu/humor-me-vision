@@ -219,7 +219,7 @@ export default function ShowSummary({ summary }: { summary: Summary }) {
             What it expects each mode to score in this room, from 0 to 1, before the show and after it. Only the bits you rated move it, and
             only their own mode.{" "}
             {DEMO
-              ? "A mode is a style of joke, and it used your ratings to pick your later bits. The next visitor starts from \"before\" again."
+              ? "A mode is a style of joke, and it used your ratings to pick your later bits. Your ratings stay with it, so the next visitor's robot has learnt from your show too."
               : "\"Before\" already holds every earlier live show, so with many past shows one show moves a mode only a little; a mode with few past bits in this room can move a lot."}
           </p>
           <LearntChart modes={learnt} />

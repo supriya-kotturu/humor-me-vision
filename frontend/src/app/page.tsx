@@ -14,7 +14,7 @@ import ShowSummary from "./ShowSummary";
 import RoomStrip from "./RoomStrip";
 import WriterPicker, { type Writer } from "./WriterPicker";
 import { DEFAULT_PRESET, FACE_LIMITS, PRESETS, type Preset } from "./setupPresets";
-import { DEMO, REQUEST_URL, VIDEO_URL } from "./config";
+import { DEMO, REQUEST_URL, TRIAL_TOKEN, VIDEO_URL } from "./config";
 import styles from "./page.module.css";
 
 // [value the backend expects, what a first-time operator reads]
@@ -33,6 +33,8 @@ const ROOMS: { value: Room; title: string; body: string }[] = [
   { value: "sim", title: "Practice", body: "A pretend audience laughs on its own. Nothing to press. Best for a first try." },
   { value: "live", title: "Real audience", body: "People are watching. After each joke you press a key for how they reacted, then once more for the whole bit." },
 ];
+
+const TRIAL_USED = "trial-used"; // localStorage key
 
 const STATUS: Record<ShowState, string> = {
   idle: "",
@@ -73,6 +75,7 @@ export default function Home() {
   const [debug, setDebug] = useState(false); // the show screen's Lines switch; always off at Start
   const [confirming, setConfirming] = useState(false);
   const [tokenFromLink, setTokenFromLink] = useState(false);
+  const [trialUsed, setTrialUsed] = useState(false);
   const [writers, setWriters] = useState<Writer[]>([]); // demo only, for the writer's label on the show screen
   const busy = state === "connecting" || state === "speaking";
   // Display only; whether a press sends is decided in `react`. A simulated room opens windows too.
@@ -89,7 +92,8 @@ export default function Home() {
         sessionStorage.setItem("code", linked);
         window.history.replaceState(null, "", window.location.pathname + window.location.search);
       }
-      const code = linked ?? sessionStorage.getItem("code");
+      const code = linked ?? sessionStorage.getItem("code") ?? (localStorage.getItem(TRIAL_USED) ? "" : TRIAL_TOKEN);
+      setTrialUsed(!!localStorage.getItem(TRIAL_USED));
       if (!code) return;
       setSetup((s) => ({ ...s, code }));
       setTokenFromLink(true);
@@ -98,6 +102,22 @@ export default function Home() {
     window.addEventListener("hashchange", readCode);
     return () => window.removeEventListener("hashchange", readCode);
   }, []);
+
+  // One show per browser on the public trial token, used from the first rating on, so a reload near the end is not a new
+  // show and one that fails to start doesn't count. A private window gets round it; the server's limits hold.
+  const onTrial = !!TRIAL_TOKEN && setup.code === TRIAL_TOKEN;
+  const trialSpent = onTrial && (pressed !== null || (state === "done" && endStatus === "finished"));
+  useEffect(() => {
+    if (!trialSpent) return;
+    localStorage.setItem(TRIAL_USED, "1");
+    setTrialUsed(true);
+  }, [trialSpent]);
+  const trialOver = onTrial && trialUsed && !busy;
+  useEffect(() => {
+    if (!trialOver) return;
+    setTokenFromLink(false);
+    setSetup((s) => ({ ...s, code: "" }));
+  }, [trialOver]);
 
   // Debug view (the Lines switch) also shows the face monitor; the hook draws and keeps landmarks only while it is on.
   useEffect(() => {
@@ -151,7 +171,7 @@ export default function Home() {
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!setup.operator.trim()) return;
-    // The live-room check is for operators; a visitor's ratings don't teach the robot.
+    // The live-room check is for operators; a visitor's page already says their ratings teach the robot.
     if (DEMO) return launch();
     // A Face reward show with the camera off would look counted but have no face rows, so it is asked about first.
     if (setup.room === "live" || faceStale) setConfirming(true);
@@ -198,10 +218,30 @@ export default function Home() {
       </fieldset>
     </>
   );
+  const delegateChoice = (
+    <label className={styles.consent}>
+      Face reader runs on
+      <select value={setup.faceDelegate} onChange={(e) => set({ faceDelegate: e.target.value === "GPU" ? "GPU" : "CPU" })}>
+        <option value="CPU">CPU</option>
+        <option value="GPU">GPU</option>
+      </select>
+      {!DEMO && "(unmeasured which is better: the GPU is full with the writer, the CPU with speech)"}
+    </label>
+  );
+  const faceLimits = (
+    <div className={styles.limits}>
+      <p>What the camera gets wrong:</p>
+      <ul>
+        {FACE_LIMITS.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </div>
+  );
   const startLabel = state === "done" ? "Start another show" : "Start the show";
 
   // A linked token can be wrong or expired; the server's refusal then says "token". A busy stage does not.
-  const askForToken = !tokenFromLink || notice.includes("token");
+  const askForToken = !tokenFromLink || /token|reach out/.test(notice);
 
   // A visitor is shown the writer's label, never a model id.
   const writerName = DEMO ? writers.find((w) => w.model === writer)?.label : writer;
@@ -218,7 +258,7 @@ export default function Home() {
           <h1>humor-me</h1>
           <p>
             {DEMO
-              ? "A robot comedian performs a few short bits. Turn your sound on and turn off silent mode, then rate each bit with a tap or a key. We save your ratings and what you pick or type. We never use your microphone, and your camera only if you turn it on."
+              ? "A robot comedian performs a few short bits. Turn your sound on and turn off silent mode, then rate each bit with a tap or a key. We save your ratings, which teach the robot for the next visitor, and what you pick or type. We never use your microphone, and your camera only if you turn it on."
               : "A robot comedian that listens to the room. Pick a few settings, press Start, and it performs."}
           </p>
         </header>
@@ -270,8 +310,7 @@ export default function Home() {
       {busy && faceOn && (
         <p className={`${styles.camera} ${styles.cameraOn}`} role="status">
           camera on
-          {!DEMO &&
-            faceStats &&
+          {faceStats &&
             ` · ${faceStats.fps.toFixed(1)} fps · worker ${faceStats.workerMs.toFixed(0)} ms · main ${faceStats.mainMs.toFixed(1)} ms` +
               (faceStats.dropped > 0 ? ` · ${faceStats.dropped} dropped` : "") +
               (faceStats.late > 0 ? ` · ${faceStats.late} late` : "") +
@@ -363,12 +402,12 @@ export default function Home() {
                 ? "Practice show: the pretend audience reacts by itself. Just watch."
                 : canReact
                   ? DEMO
-                    ? "How much did that bit make you laugh? Tap one."
+                    ? `How much did that ${reactionWindow?.joke === null ? "whole bit" : "joke"} make you laugh? Tap one.`
                     : reactionWindow?.joke === null
                       ? "Rate the whole bit. How was it, start to finish? Press one key."
                       : "Now! How did the room react? Press one key."
                   : DEMO
-                    ? "Listen. You'll rate the bit when it ends."
+                    ? `Listen. You'll rate ${setup.rateLines ? "each joke and each bit" : "the bit"} when it ends.`
                     : "Listen. Wait for the joke to finish."}
           </p>
           {debug && faceOn && (
@@ -497,16 +536,7 @@ export default function Home() {
                   : "Face reward: the camera reads your smile and you rate whole bits only."
                 : "Classic: press a key after every line."}
             </p>
-            {preset === "face" && (
-              <div className={styles.limits}>
-                <p>What the camera gets wrong:</p>
-                <ul>
-                  {FACE_LIMITS.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            {preset === "face" && faceLimits}
             {faceStale && <p className={styles.help}>The camera was turned off after the last show. Click Face reward again to turn it on.</p>}
 
             <label className={styles.consent}>
@@ -553,14 +583,7 @@ export default function Home() {
               <input type="checkbox" checked={setup.rateLines !== false} onChange={(e) => set({ rateLines: e.target.checked })} />
               Rate every line too (overrides the show type; face-reward shows rate whole bits only).
             </label>
-            <label className={styles.consent}>
-              Face reader runs on
-              <select value={setup.faceDelegate} onChange={(e) => set({ faceDelegate: e.target.value === "GPU" ? "GPU" : "CPU" })}>
-                <option value="CPU">CPU</option>
-                <option value="GPU">GPU</option>
-              </select>
-              (unmeasured which is better: the GPU is full with the writer, the CPU with speech)
-            </label>
+            {delegateChoice}
             <WriterPicker onChange={(choice) => set(choice)} />
             <TonightPanel bits={setup.bits} onChange={(tonight) => set({ tonight })} />
           </details>
@@ -580,7 +603,9 @@ export default function Home() {
             <section className={styles.step}>
               {askForToken && (
                 <p className={styles.help}>
-                  Each show runs on a paid GPU, so the live demo needs a token.{" "}
+                  {trialUsed
+                    ? "That was your free show. Each one runs on a paid GPU, so another needs a token."
+                    : "Each show runs on a paid GPU, so the live demo needs a token."}{" "}
                   {VIDEO_URL && (
                     <>
                       <a href={VIDEO_URL} target="_blank" rel="noopener noreferrer">
@@ -592,21 +617,37 @@ export default function Home() {
                   {REQUEST_URL && "Request a token below; tokens last 7 days."}
                 </p>
               )}
-              <label className={styles.field}>
-                <span>Demo token</span>
-                {/* Masked: visitors record and share their screens. */}
-                <input
-                  type="password"
-                  value={setup.code ?? ""}
-                  onChange={(e) => set({ code: e.target.value })}
-                  autoCapitalize="none"
-                  autoComplete="off"
-                  spellCheck={false}
-                  required
-                />
-              </label>
+              {onTrial && !askForToken ? (
+                <p className={styles.help}>You get one free show, no token needed.</p>
+              ) : (
+                <label className={styles.field}>
+                  <span>Demo token</span>
+                  {/* Masked: visitors record and share their screens. */}
+                  <input
+                    type="password"
+                    value={setup.code ?? ""}
+                    onChange={(e) => set({ code: e.target.value })}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                  />
+                </label>
+              )}
               {roomChoices}
-              <WriterPicker onChange={(choice) => set(choice)} onList={setWriters}>
+              <WriterPicker
+                onChange={(choice) => set(choice)}
+                onList={setWriters}
+                more={
+                  <>
+                    <label className={styles.consent}>
+                      <input type="checkbox" checked={!!setup.rateLines} onChange={(e) => set({ rateLines: e.target.checked })} />
+                      Rate every joke too, not only each bit
+                    </label>
+                    {delegateChoice}
+                  </>
+                }
+              >
                 {/* A fixed height, so Start stays put when the news arrives. */}
                 <div className={styles.news}>
                   <TonightPanel bits={setup.bits} token={setup.code} onChange={(tonight) => set({ tonight })} />
@@ -620,6 +661,7 @@ export default function Home() {
                 The video never leaves your browser; only numbers such as a smile score are sent and saved. It does not change
                 the jokes.
               </p>
+              {setup.face && faceLimits}
             </section>
             <button type="submit" className={styles.go} disabled={!setup.code?.trim()}>
               {startLabel}

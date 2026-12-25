@@ -1,4 +1,4 @@
-"""Demo mode: the signed token, one show at a time, what the server overrides, the frozen director, and the seed export."""
+"""Demo mode: the signed token, one show at a time, what the server overrides, what the director learns from, and the seed export."""
 import asyncio
 import datetime
 import json
@@ -55,7 +55,7 @@ def connect():
     return TestClient(main.app).websocket_connect("/ws")
 
 
-def begin(code=TOKEN, room="sim", **extra):
+def begin(code=TOKEN, room="live", **extra):
     return {**start(room), **({} if code is None else {"code": code}), **extra}
 
 
@@ -129,6 +129,20 @@ def test_a_visitor_picks_how_many_bits_are_played_and_each_headline_gets_one(ser
     assert sum(r["event"] == "bit_end" for r in read_session(path)) == 3
 
 
+def test_visitors_teach_the_next_show_but_our_own_checks_and_corrupt_logs_do_not(server, monkeypatch):
+    seed, logs = server
+    learnt_from = []
+    real = main.load_director
+    monkeypatch.setattr(main, "load_director", lambda s, **k: learnt_from.append(len(s)) or real(s, **k))
+    for code in (TOKEN, demo.make_token("deploy-test", 0), TOKEN):
+        with connect() as ws:
+            ws.send_json(begin(code, bits=1))
+            played(ws)
+    assert learnt_from == [1, 2, 2]  # the seed; then the visitor's show too; the check adds nothing
+    (logs / "corrupt.jsonl").write_text("not json\n{}\n", encoding="utf-8")
+    assert len(main.past_sessions()) == 3 and len(list(seed.iterdir())) == 1
+
+
 def test_a_dead_safety_check_refuses_the_show_instead_of_playing_only_stock_jokes(server, monkeypatch):
     def rejected(*args, **kwargs):
         raise llm.LLMError("http 401", 401)
@@ -166,7 +180,7 @@ def test_a_visitors_show_is_8_live_bits_from_the_seed_and_records_nothing_not_as
     seed, logs = server
     before = {p.name: p.read_bytes() for p in seed.iterdir()}
     read, real = [], main.load_sessions
-    monkeypatch.setattr(main, "load_sessions", lambda d: read.append(d) or real(d))
+    monkeypatch.setattr(main, "load_sessions", lambda d, **k: read.append(d) or real(d, **k))
     cached_from, build = [], main.build_pool
     monkeypatch.setattr(main, "build_pool", lambda lines, sessions: cached_from.append(sessions) or build(lines, sessions))
     caplog.set_level(logging.DEBUG)
@@ -179,12 +193,12 @@ def test_a_visitors_show_is_8_live_bits_from_the_seed_and_records_nothing_not_as
     (path,) = logs.iterdir()  # the log and no recording
     rows = read_session(path)
     assert not any(m["type"] == "record" for m in seen)
-    assert rows[0]["room"] == "live" and rows[0]["operator"] == "visitor" and rows[0]["audio"]["consent"] is False
+    assert rows[0]["room"] == "live" and rows[0]["operator"] == "prof-1" and rows[0]["audio"]["consent"] is False
     assert rows[0]["face"] == {"requested": False, "delegate": None}
     assert not {"face", "face_status"} & {r["event"] for r in rows}
     assert sum(r["event"] == "bit_end" for r in rows) == 8
     assert cached_from == [[]]  # no joke from an earlier show is played to a visitor
-    assert read == [seed] and {p.name: p.read_bytes() for p in seed.iterdir()} == before
+    assert set(read) == {seed, logs} and {p.name: p.read_bytes() for p in seed.iterdir()} == before
     for private in (TOKEN.rsplit(".", 1)[1], SECRET):  # the signature is in every form of the token
         assert private not in caplog.text and private not in path.read_text(encoding="utf-8")
     assert [r.getMessage() for r in caplog.records if "prof-1" in r.getMessage()] == ["demo show started for token prof-1"]
@@ -198,7 +212,7 @@ def clock(monkeypatch):
 
 
 def said(token):
-    reply = demo.claim(token)
+    reply = demo.claim(token, logs=pathlib.Path("no-logs"))
     demo.release()
     return reply
 
@@ -255,8 +269,8 @@ def test_face_numbers_are_logged_for_a_visitor_who_turned_smile_tracking_on(serv
 
 def test_the_override_keeps_the_visitors_show_options_and_forces_the_rest():
     chosen = {"tonight": {"facts": ["x"]}, "prompt": "gen-v6", "distinct": True, "face": {"requested": True, "delegate": "CPU"}}
-    out = demo.override({**chosen, "room": "sim", "consent": True, "operator": "Alice"})
-    assert out == {**chosen, "room": "live", "consent": False, "operator": "visitor"}
+    out = demo.override({**chosen, "room": "sim", "consent": True, "operator": "Alice"}, TOKEN)
+    assert out == {**chosen, "room": "live", "consent": False, "operator": "prof-1"}
 
 
 @pytest.fixture
@@ -270,10 +284,9 @@ def news(server, monkeypatch, tmp_path):
     return built
 
 
-def ask_news(token, fact="it is raining"):
-    client, headers = TestClient(main.app), {} if token is None else {"X-Demo-Token": token}
-    return (client.get("/tonight?refresh=true", headers=headers).json(),
-            client.post("/tonight/check", json={"facts": [fact]}, headers=headers).json())
+def ask_news(token):
+    headers = {} if token is None else {"X-Demo-Token": token}
+    return TestClient(main.app).get("/tonight?refresh=true", headers=headers).json()
 
 
 def cache_today(errors):
@@ -286,31 +299,59 @@ def cache_today(errors):
 def test_news_needs_a_token_before_anything_is_spent(news, monkeypatch):
     cache_today([])
     for token in (None, "nope", demo.make_token("prof-1", 1)):
-        assert ask_news(token) == ({"enabled": False}, {"verdicts": []})
+        assert ask_news(token) == {"enabled": False}
     assert news == []
 
 
 def test_a_visitor_cannot_refetch_the_news_or_read_why_it_failed(news, caplog):
     cache_today(["market: URLError: http://internal/path"])
-    listing, _ = ask_news(TOKEN)
+    listing = ask_news(TOKEN)
     assert listing["gists"] == ["a gist"] and listing["errors"] == [main.NEWS_FAILED]
-    assert news == ["client"] and "http://internal/path" in caplog.text  # the client is the typed-line check's
+    assert news == [] and "http://internal/path" in caplog.text
 
 
 def test_a_visitor_is_not_shown_the_exception_behind_a_failure(news, monkeypatch):
-    class Down:
-        def chat(self, *args, **kwargs):
-            raise RuntimeError("http://internal/path")
-
     def no_key():
         raise RuntimeError("/data/secret")
 
     monkeypatch.setattr(main, "tonight_build", no_key)
-    monkeypatch.setattr(main, "tonight_clients", lambda: (Down(), Down()))
-    listing, checked = ask_news(TOKEN, "the hall is full of chairs")
-    assert listing["errors"] == [main.NEWS_FAILED]
-    assert checked["verdicts"] == [{"text": "the hall is full of chairs", "ok": False,
-                                    "reason": "the safety check is not available"}]
+    assert ask_news(TOKEN)["errors"] == [main.NEWS_FAILED]
+
+
+def test_visitors_who_arrive_together_share_one_news_fetch(news, monkeypatch):
+    builds = []
+
+    def build(*_):
+        builds.append(1)
+        time.sleep(0.05)  # a fetch still running when the others arrive
+        return {"date": "d", "market": None, "gists": ["a gist"], "report": {}, "errors": []}
+    monkeypatch.setattr(tonight, "build", build)
+
+    async def together():
+        return await asyncio.gather(*(main.get_tonight(x_demo_token=TOKEN) for _ in range(5)))
+    assert [r["gists"] for r in asyncio.run(together())] == [["a gist"]] * 5 and builds == [1]
+
+
+def test_the_plain_link_the_whole_demo_and_each_token_have_their_own_limit(server, monkeypatch):
+    for name, value in (("FREE_SHOWS_PER_DAY", "1"), ("SHOWS_PER_DAY", "3"), ("SHOWS_PER_TOKEN", "2")):
+        monkeypatch.setenv(name, value)
+    free, prof, other = (demo.make_token(label, 0) for label in (demo.TRIAL, "prof-1", "prof-2"))
+    with connect() as ws:
+        def show(token):
+            ws.send_json(begin(token, bits=1))
+            played(ws)
+
+        show(free)
+        assert refused(ws, begin(free)) == demo.FULL  # the link's day; a token still plays
+        show(prof)
+        show(prof)
+        assert refused(ws, begin(prof)) == demo.SPENT  # the token's life
+        assert refused(ws, begin(other)) == demo.FULL  # everyone's day
+    assert all("reach out" in message for message in (demo.FULL, demo.SPENT))  # the screen offers its request form on this
+    monkeypatch.setattr(demo, "now", lambda: time.time() + 86401)
+    for token, refusal in ((free, None), (other, None), (prof, demo.SPENT)):  # a new day renews all but a spent token
+        assert demo.claim(token, logs=server[1]) == refusal
+        demo.release()
 
 
 @pytest.fixture
@@ -326,7 +367,7 @@ def test_a_visitor_sees_the_writers_and_styles_without_waking_ollama(two_writers
     got = TestClient(main.app).get("/writers").json()
     assert got == {"enabled": True, "default": FUNNIER, **main.writers.prompt_fields(), "writers": [
         {"model": FUNNIER, "label": "Trained to be funnier", "installed": True},
-        {"model": TRAINED, "label": "Trained on everyday topics", "installed": True},
+        {"model": TRAINED, "label": "Trained on everyday topics, then to be funnier", "installed": True},
         {"model": BASE, "label": "Before training", "installed": True}]}
     assert asked == [] and got["prompts"] and {"default_prompt", "distinct_default"} <= got.keys()
     monkeypatch.setenv("JOKE_WRITERS", BASE)
@@ -356,7 +397,7 @@ def test_demo_mode_hides_what_would_cost_money_or_record(server, monkeypatch):
     client = TestClient(main.app)
     assert client.get("/writers").json()["enabled"] is False
     assert client.get("/tonight").json() == {"enabled": False}
-    assert client.post("/tonight/check", json={"facts": ["it is raining"]}).json() == {"verdicts": []}
+    assert client.post("/tonight/check", json={"facts": ["it is raining"]}).status_code == 404
     assert client.post("/face-check", json={}).status_code == 404
 
 
@@ -373,6 +414,12 @@ def test_a_failed_save_names_no_server_path(server, monkeypatch, save):
                                  clock=types.SimpleNamespace(now=lambda: 1.0))
     asyncio.run(save(types.SimpleNamespace(send_json=send_json), live))
     assert [m["type"] for m in sent] == ["error"] and "/data" not in sent[0]["message"]
+
+
+def test_a_typo_in_a_limit_stops_the_boot(server, monkeypatch):
+    monkeypatch.setenv("SHOWS_PER_DAY", "fifteen")
+    with pytest.raises(ValueError, match="fifteen"), TestClient(main.app):
+        pass
 
 
 def test_boot_needs_a_long_secret_and_loads_the_voice(server, monkeypatch):
