@@ -309,7 +309,9 @@ export function useShow() {
             setFaceView(null);
             setMonitor(null);
             setFaceOn(false);
-            setFaceError(`Face reading stopped (${why(error)}). No face rows from here on.`);
+            setFaceError(
+              DEMO ? "Smile tracking stopped. The show goes on." : `Face reading stopped (${why(error)}). No face rows from here on.`,
+            );
           },
         }).then(
           (stop) => {
@@ -329,7 +331,11 @@ export function useShow() {
           (error) => {
             if (token !== faceToken.current) return;
             reportFace("failed", error);
-            setFaceError(`Couldn't read your face (${why(error)}). The show goes on without face rows.`);
+            setFaceError(
+              DEMO
+                ? "Couldn't use your camera, so no smile tracking this show. The show goes on."
+                : `Couldn't read your face (${why(error)}). The show goes on without face rows.`,
+            );
           },
         );
       }

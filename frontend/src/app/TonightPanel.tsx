@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API } from "./config";
+import { API, DEMO } from "./config";
 import styles from "./page.module.css";
 
 const MAX_FACTS = 1; // mirrors MAX_TONIGHT_FACTS in backend/app/tonight.py
 // mirrors MAX_GISTS: the server refuses a start message with more, and the fetch can offer up to 40
 const MAX_GISTS = 10;
+const TOKEN_SHAPE = /^[a-z0-9-]{1,32}\.\d{1,12}\.[0-9a-f]{64}$/; // mirrors TOKEN in backend/app/demo.py
 
 type Fetched = { enabled: boolean; market?: { line: string } | null; gists?: string[]; people?: Record<string, string[]>; errors?: string[] };
 export type Approved = { facts: string[]; market: string | null; gists: string[] };
@@ -14,7 +15,12 @@ export type Approved = { facts: string[]; market: string | null; gists: string[]
 // The pre-show panel (D-119): the market line, one checkbox per headline gist, and one optional line. Everything starts
 // unchecked (D-148): ticked by default, the market line went into every bit and the writer kept using it.
 // Renders nothing when the backend has TONIGHT off or cannot be reached, so the show starts as it always did.
-export default function TonightPanel({ onChange }: { onChange: (approved: Approved | undefined) => void }) {
+// In the demo the news is for token holders, so it waits for a whole token rather than asking on every keystroke.
+type Props = { onChange: (approved: Approved | undefined) => void; token?: string };
+
+export default function TonightPanel({ onChange, token = "" }: Props) {
+  // "" outside the demo (load at once, no header); null while the demo's token is incomplete.
+  const key = !DEMO ? "" : TOKEN_SHAPE.test(token.trim()) ? token.trim() : null;
   const [data, setData] = useState<Fetched | null>(null);
   const [loading, setLoading] = useState(true);
   const [useMarket, setUseMarket] = useState(false);
@@ -30,7 +36,7 @@ export default function TonightPanel({ onChange }: { onChange: (approved: Approv
 
   const load = useCallback((refresh: boolean) => {
     setLoading(true);
-    fetch(`${API}/tonight${refresh ? "?refresh=true" : ""}`)
+    fetch(`${API}/tonight${refresh ? "?refresh=true" : ""}`, { headers: key ? { "X-Demo-Token": key } : {} })
       .then((r) => r.json())
       .then((d: Fetched) => {
         setData(d);
@@ -38,8 +44,10 @@ export default function TonightPanel({ onChange }: { onChange: (approved: Approv
       })
       .catch(() => setData(null))
       .finally(() => setLoading(false));
-  }, []);
-  useEffect(() => load(false), [load]);
+  }, [key]);
+  useEffect(() => {
+    if (key !== null) load(false);
+  }, [load, key]);
 
   useEffect(() => {
     if (!data?.enabled) return;
@@ -53,7 +61,7 @@ export default function TonightPanel({ onChange }: { onChange: (approved: Approv
     if (!fact.trim()) return;
     fetch(`${API}/tonight/check`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(key ? { "X-Demo-Token": key } : {}) },
       body: JSON.stringify({ facts: [fact.trim()] }),
     })
       .then((r) => r.json())
@@ -65,8 +73,9 @@ export default function TonightPanel({ onChange }: { onChange: (approved: Approv
   };
 
   // A first fetch can take a minute or more (several feeds, a slow market source, the gist step); the show can start meanwhile.
-  if (loading && !data) return <p className={styles.tonight}>Loading today&apos;s news (you can start without it)…</p>;
-  if (!data?.enabled) return null;
+  if (key === null && !data) return <p className={styles.tonight}>Today&apos;s news shows here once your demo token is in.</p>;
+  if (loading && !data?.enabled) return <p className={styles.tonight}>Loading today&apos;s news (you can start without it)…</p>;
+  if (!data?.enabled) return DEMO ? <p className={styles.tonight}>No news to pick right now; you can start without it.</p> : null;
   const toggle = (g: string) =>
     setPicked((s) => {
       const next = new Set(s);
@@ -108,6 +117,12 @@ export default function TonightPanel({ onChange }: { onChange: (approved: Approv
             setFact(e.target.value);
             setVerdict("");
           }}
+          // The demo has no confirm step, so Enter here would start a show before the line was checked.
+          onKeyDown={(e) => {
+            if (!DEMO || e.key !== "Enter") return;
+            e.preventDefault();
+            check();
+          }}
         />
         <button type="button" className={styles.start} onClick={check} disabled={!fact.trim()}>
           Is it OK?
@@ -115,9 +130,11 @@ export default function TonightPanel({ onChange }: { onChange: (approved: Approv
       </div>
       {verdict && <span role="status">{verdict}</span>}
       {(data.gists?.length ?? 0) > MAX_GISTS && <span>Tick up to {MAX_GISTS}.</span>}
-      <button type="button" className={styles.start} onClick={() => load(true)} disabled={loading}>
-        {loading ? "Loading…" : "Refresh news"}
-      </button>
+      {!DEMO && (
+        <button type="button" className={styles.start} onClick={() => load(true)} disabled={loading}>
+          {loading ? "Loading…" : "Refresh news"}
+        </button>
+      )}
     </fieldset>
   );
 }

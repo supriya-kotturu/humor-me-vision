@@ -87,3 +87,19 @@
   background: var(--foreground);
   opacity: 0.4;
 }
+
+/* On a visitor's phone there is no room beside the page, so the monitor sits in it and covers nothing. */
+@media (max-width: 640px) {
+  :global([data-demo]) .panel {
+    position: static;
+    z-index: auto; /* a flex item's z-index applies even when static, and would paint over the pinned buttons */
+    flex-shrink: 0;
+    max-height: 12rem;
+  }
+
+  /* A smaller preview, so the smile score under it is in view. */
+  :global([data-demo]) .view {
+    zoom: 0.6;
+    margin: 0 auto;
+  }
+}

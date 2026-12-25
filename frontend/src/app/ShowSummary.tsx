@@ -7,6 +7,7 @@ import {
   type Point, type Span,
 } from "./endCharts";
 import type { ShowSummary as Summary } from "./useShow";
+import { DEMO } from "./config";
 import styles from "./ShowSummary.module.css";
 
 const W = 720;
@@ -206,7 +207,7 @@ export default function ShowSummary({ summary }: { summary: Summary }) {
         <section aria-labelledby="smile-h">
           <h2 id="smile-h">How you smiled</h2>
           <p className={styles.note}>
-            Your smile (0 to 1, averaged over one second) through the show. Each band is one bit, with the rating you gave it (and its mode, if you asked to see what the robot learnt).
+            Your smile (0 to 1, averaged over one second) through the show. Each band is one bit, with the rating you gave it{DEMO ? "." : " (and its mode, if you asked to see what the robot learnt)."}
           </p>
           <SmileChart rows={face.rows} spans={face.spans} bits={face.bits} />
         </section>

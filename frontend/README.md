@@ -41,9 +41,16 @@ Build-time variables (set them before `npm run build`):
 | Variable | Effect |
 |---|---|
 | `NEXT_PUBLIC_API_URL` | Backend address, default `http://localhost:8000`; the websocket address is derived (`https` gives `wss`). |
-| `NEXT_PUBLIC_DEMO=1` | Public demo screen: demo token, venue, mood, ages, joke writer (when the backend offers a choice) and Start only; whole-bit ratings; no camera or recording. A link ending `#code=...` fills the token in. |
+| `NEXT_PUBLIC_DEMO=1` | Public demo screen, see below. The build also fetches the face model. Set it in the environment, not only in `.env.local`, or the model is not fetched. |
 | `NEXT_PUBLIC_REQUEST_URL` | Demo only: form-to-email endpoint (such as Formspree) behind the "Request a token" form. No form when unset. |
 | `NEXT_PUBLIC_VIDEO_URL` | Demo only: video of a show. No link when unset. |
+
+**Demo screen.** Demo token (masked), where, mood, ages, joke writer, today's news with one typed line, writing style and "avoid repetition" under More options, and "Track my smile". Whole-bit ratings, a live room, no sound recording, no operator name.
+
+- A link ending `#code=...` fills the token in, then drops it from the address bar (kept in `sessionStorage` for a reload).
+- News loads only once a whole token is in; it goes in the `X-Demo-Token` header. There is no refresh.
+- "Track my smile" is off by default and asked again for every show. It uses the face path above: the video stays in the browser, only the numeric `face` rows are sent. The Lines switch shows the score and monitor, and the end screen a smile chart.
+- What a visitor's browser may ask for is still the server's decision.
 
 ## Stack
 
