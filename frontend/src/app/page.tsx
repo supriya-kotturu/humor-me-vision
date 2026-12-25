@@ -193,6 +193,7 @@ export default function Home() {
 
   const ratingUp = rating === "ask" || rating === "saving";
   const showing = busy || ratingUp;
+  const monitorUp = busy && debug && faceOn && !!faceView;
   const status = state === "done" && endStatus === "aborted" ? "The show ended early." : STATUS[state];
 
   return (
@@ -262,7 +263,7 @@ export default function Home() {
               (faceStats.cameraGaps > 0 ? ` · ${faceStats.cameraGaps} camera gap` : "")}
         </p>
       )}
-      {busy && debug && faceOn && faceView && (
+      {monitorUp && faceView && (
         <FaceMonitor
           stream={faceView.stream}
           contours={faceView.contours}
@@ -291,7 +292,7 @@ export default function Home() {
       {busy ? (
         // One fixed-size slot from "getting ready" to the last line, so the reaction buttons below never move.
         // Audience mode: no line text anywhere in the page, only the wave.
-        <div className={debug ? styles.linesSlot : styles.lineSlot}>
+        <div className={`${debug ? styles.linesSlot : styles.lineSlot} ${monitorUp ? styles.besideMonitor : ""}`}>
           {soundOff ? (
             // In the lines' slot, so the buttons below don't move.
             <p className={styles.line} role="alert">

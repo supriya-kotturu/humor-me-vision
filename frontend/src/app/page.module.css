@@ -64,6 +64,14 @@
   min-height: 15em;
 }
 
+/* Clear of the face monitor, which is fixed over the left 284px; wider windows have room for both, and phones stack them. */
+@media (min-width: 641px) and (max-width: 1440px) {
+  .besideMonitor {
+    width: min(52rem, 100% - 300px);
+    margin-left: 300px;
+  }
+}
+
 .lineSlot > .line,
 .linesSlot > .line {
   font-size: inherit;
