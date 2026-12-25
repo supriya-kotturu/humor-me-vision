@@ -4,6 +4,7 @@ import logging
 import pathlib
 import sys
 import time
+import urllib.request
 
 import pytest
 
@@ -26,6 +27,7 @@ with pytest.MonkeyPatch.context() as _env:
     _env.setenv("DEMO_SECRET", SECRET)
     TOKEN = demo.make_token("prof-1", 0)
 STOPPED = "The show stopped early. Please try again."
+BASE, TRAINED = "qwen3:4b-instruct", "humor-qwen3-S2e1D2"
 
 
 @pytest.fixture
@@ -36,6 +38,8 @@ def server(monkeypatch, tmp_path):
     monkeypatch.setattr(safety, "BLOCKLIST_LOCAL", tmp_path / "blocklist.txt")
     monkeypatch.setenv("DEMO_MODE", "1")
     monkeypatch.setenv("DEMO_SECRET", SECRET)
+    monkeypatch.delenv("JOKE_WRITERS", raising=False)
+    monkeypatch.delenv("JOKE_WRITER_MODEL", raising=False)
     monkeypatch.setattr(demo, "_on_stage", False)
     monkeypatch.setattr(main, "get_tts", FakeTTS)
     monkeypatch.setattr(main, "seed_dir", seed)
@@ -199,9 +203,44 @@ def test_the_script_makes_a_token_the_server_accepts(clock, monkeypatch, capsys)
         demo_token.main(["prof-1"])
 
 
-def test_the_override_drops_the_news_and_the_writer_choice():
+def test_the_override_drops_the_news_and_the_prompt_settings():
     out = demo.override({"tonight": {"facts": ["x"]}, "writer": "w", "prompt": "p", "distinct": True})
-    assert (out["tonight"], out["writer"], out["prompt"], out["distinct"]) == (None, None, None, None)
+    assert (out["tonight"], out["writer"], out["prompt"], out["distinct"]) == (None, "w", None, None)
+
+
+@pytest.fixture
+def two_writers(server, monkeypatch):
+    for name, value in (("JOKE_SOURCE", "llm"), ("JOKE_WRITER_PROVIDER", "ollama"),
+                        ("JOKE_WRITERS", f"{BASE},{TRAINED}"), ("JOKE_WRITER_MODEL", TRAINED)):
+        monkeypatch.setenv(name, value)
+
+
+def test_a_visitor_sees_two_writers_without_waking_ollama(two_writers, monkeypatch):
+    asked = []
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: asked.append(a))
+    assert TestClient(main.app).get("/writers").json() == {"enabled": True, "default": TRAINED, "writers": [
+        {"model": TRAINED, "label": "After training", "installed": True},
+        {"model": BASE, "label": "Before training", "installed": True}]}
+    assert asked == []
+    monkeypatch.setenv("JOKE_WRITERS", BASE)
+    assert TestClient(main.app).get("/writers").json()["enabled"] is False
+
+
+def test_a_visitors_writer_reaches_the_show_and_an_unoffered_one_never_takes_the_stage(two_writers, monkeypatch):
+    chosen = []
+    monkeypatch.setattr(main.writers, "unload_others", lambda writer: [])
+
+    def stack(room, writer, prompt):
+        chosen.append((writer, prompt))
+        return main.BankGenerator(), main.BankOnlySafety(), None, None
+
+    monkeypatch.setattr(main, "make_stack", stack)
+    with connect() as ws:
+        assert "not on offer" in refused(ws, begin(writer="humor-qwen3-B"))
+        assert demo._on_stage is False
+        ws.send_json(begin(writer=BASE, prompt="gen-v4"))
+        played(ws)
+    assert chosen == [(BASE, "gen-v5")]
 
 
 def test_demo_mode_hides_what_would_cost_money_or_record(server, monkeypatch):
@@ -218,6 +257,10 @@ def test_boot_needs_a_long_secret_and_loads_the_voice(server, monkeypatch):
     monkeypatch.setattr(main, "get_tts", lambda: loaded.append(1) or FakeTTS())
     with TestClient(main.app):
         assert loaded == [1]
+    with monkeypatch.context() as m:
+        m.setenv("JOKE_WRITERS", "qwen9")
+        with pytest.raises(ValueError, match="qwen9"), TestClient(main.app):
+            pass
     monkeypatch.setenv("DEMO_SECRET", SECRET[:31])
     with pytest.raises(RuntimeError, match="DEMO_SECRET"), TestClient(main.app):
         pass

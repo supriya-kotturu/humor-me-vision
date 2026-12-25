@@ -33,17 +33,26 @@ def enabled() -> bool:
             and (os.environ.get("JOKE_WRITER_PROVIDER") or "gemini") == "ollama")
 
 
+def offered() -> tuple[str, ...]:
+    """The writers the picker offers, in CHOICES' order: those named in JOKE_WRITERS (comma-separated), else all."""
+    named = {m.strip() for m in os.environ.get("JOKE_WRITERS", "").split(",") if m.strip()}
+    if unknown := named - set(MODELS):
+        raise ValueError(f"JOKE_WRITERS names unknown writers {', '.join(sorted(unknown))}: "
+                         f"expected any of {', '.join(MODELS)}")
+    return tuple(m for m in MODELS if not named or m in named)
+
+
 def default() -> str:
-    """An old `.env` still naming bonsai gets B, not a writer the picker does not offer."""
-    named = os.environ.get("JOKE_WRITER_MODEL", "")
-    return named if named in MODELS else MODELS[0]
+    """An old `.env` still naming bonsai gets the first offered writer, not one the picker does not offer."""
+    named, models = os.environ.get("JOKE_WRITER_MODEL", ""), offered()
+    return named if named in models else models[0]
 
 
 def resolve(requested: str | None) -> str:
     if not requested:
         return default()
-    if requested not in MODELS:
-        raise ValueError(f"unknown writer {requested!r}: expected one of {', '.join(MODELS)}")
+    if requested not in (models := offered()):
+        raise ValueError(f"unknown writer {requested!r}: expected one of {', '.join(models)}")
     return requested
 
 
@@ -88,7 +97,9 @@ def listing(http=generate._ollama_json) -> dict:
         error = None
     except Exception as e:  # noqa: BLE001 - the page must still render
         have, error = set(), f"{type(e).__name__}: {e}"[:120]
-    out["writers"] = [{"model": m, "label": label, "installed": generate._tagged(m) in have} for m, label in CHOICES]
+    models = offered()
+    out["writers"] = [{"model": m, "label": label, "installed": generate._tagged(m) in have}
+                      for m, label in CHOICES if m in models]
     if error:
         out["error"] = error
     return out

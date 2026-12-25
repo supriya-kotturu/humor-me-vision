@@ -32,6 +32,8 @@ log = logging.getLogger(__name__)
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
     demo.require_secret()
+    if demo.enabled():
+        writers.offered()  # a typo in JOKE_WRITERS stops the boot, not a visitor's show
     if demo.enabled():  # load the voice now, or the first visitor waits for it
         await asyncio.to_thread(lambda: get_tts().synthesize("Ready."))
     yield
@@ -109,8 +111,8 @@ def tonight_check_facts(facts: list[str]) -> list[dict]:
 @app.get("/writers")
 async def get_writers() -> dict:
     """The joke writers the operator can pick for the next show, and which are installed in Ollama (D-127)."""
-    if demo.enabled():  # no picker, and listing would wake the hosted writer
-        return {"enabled": False, "default": None, "writers": []}
+    if demo.enabled():
+        return demo.writer_listing()
     return await asyncio.to_thread(writers.listing)
 
 
@@ -438,7 +440,7 @@ async def session(ws: WebSocket) -> None:
             else:
                 code = msg.pop("code", None)
                 if demo.enabled():
-                    if refusal := demo.claim(code):
+                    if refusal := demo.claim(code, msg.get("writer")):
                         await ws.send_json({"type": "error", "about": "start", "message": refusal})
                         continue
                     msg = demo.override(msg)

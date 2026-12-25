@@ -9,7 +9,10 @@ from time import time as now
 
 from fastapi import HTTPException
 
+from app import writers
+
 BITS = 3
+LABELS = {"qwen3:4b-instruct": "Before training", "humor-qwen3-S2e1D2": "After training"}  # plain words for visitors
 MAX_SHOW_S = 900  # a paused or silent tab must not hold the one slot for ever (judgment call, not measured)
 MIN_SECRET_CHARS = 32  # anyone holding a token can guess a weak secret offline
 LABEL = r"[a-z0-9-]{1,32}"
@@ -51,7 +54,17 @@ def hide() -> None:
         raise HTTPException(404)
 
 
-def claim(token: str | None) -> str | None:
+def writer_listing() -> dict:
+    """The picker for a visitor. Ollama is not asked what is installed: that would start the paid GPU on every page view."""
+    models = writers.offered() if writers.enabled() else ()
+    if len(models) < 2:  # nothing to choose
+        return {"enabled": False, "default": None, "writers": []}
+    return {"enabled": True, "default": writers.default(),
+            "writers": [{"model": m, "label": LABELS.get(m, label), "installed": True}
+                        for m, label in writers.CHOICES if m in models]}
+
+
+def claim(token: str | None, writer: str | None = None) -> str | None:
     """Takes the one show slot and returns None, or returns why not. Not async, so nothing can run between the check
     and the claim."""
     global _on_stage
@@ -61,6 +74,8 @@ def claim(token: str | None) -> str | None:
         return "That demo token is not right."
     if int(parts[2]) and now() > int(parts[2]):
         return "This demo token has expired. Ask for a new one."
+    if writer and writer not in writers.offered():
+        return "That joke writer is not on offer."
     if _on_stage:
         return "The robot is on stage. Try again in a few minutes."
     _on_stage = True
@@ -74,7 +89,7 @@ def release() -> None:
 
 
 def override(start: dict) -> dict:
-    """What a visitor's browser asked for is not trusted: no recording, camera, news or writer choice, and no sim room,
+    """What a visitor's browser asked for is not trusted: no recording, camera, news or prompt settings, and no sim room,
     which would skip the slur list a live room cannot start without."""
     return {**start, "room": "live", "consent": False, "face": {"requested": False, "delegate": None}, "operator": "visitor",
-            "tonight": None, "writer": None, "prompt": None, "distinct": None}
+            "tonight": None, "prompt": None, "distinct": None}
